@@ -675,7 +675,7 @@ public final class EstampaTextures {
      */
     @Nullable
     private static int[] filasEnFaldon(com.modamod.region.RegionPintura region, int largo) {
-        return switch (region) {
+        return switch (region.enAtlasRemera()) {
             case TODO -> new int[]{0, largo};
             case PECHO -> new int[]{0, Math.max(0, largo - 2)};
             case BORDE_INFERIOR -> new int[]{Math.max(0, largo - 2), largo};
@@ -841,6 +841,7 @@ public final class EstampaTextures {
                 : faldon > 0 ? com.modamod.render.PatronGenerador.claveRemeraConFaldon(filasTorso, faldon) : "remera";
         int e = com.modamod.render.CuerpoGeometria.ESCALA_TELA;
         for (com.modamod.region.RegionResolver.CapaPatron capa : capas) {
+            if (capa.region() == com.modamod.region.RegionPintura.CAPUCHA && !capa.fueraDeRegion()) continue;
             // Sin molde = capa lisa (2026-09-27, cuadradito de Tinturas):
             // máscara null, cubre toda su región.
             NativeImage mascara = com.modamod.render.PatronGenerador.mascaraDeCapa(clave, capa);
@@ -857,7 +858,7 @@ public final class EstampaTextures {
                     ? null : capa.region().rects(com.modamod.tinturas.TinturasBlockEntity.Categoria.REMERA,
                             com.modamod.render.CuerpoGeometria.ESCALA_TELA, faldon > 0 ? filasTorso + 2 : filasTorso,
                             l -> new int[]{0, mangas[l == com.modamod.region.Lado.IZQUIERDA ? 0 : 1]});
-            if (tira) {
+            if (tira && capa.region() != com.modamod.region.RegionPintura.CAPUCHA) {
                 int[] f = filasEnFaldon(capa.region(), faldon);
                 if (f == null || f[1] <= f[0]) continue;
                 region = java.util.List.of(new com.modamod.render.CajaSkin.Rect(16 * e, (20 + f[0]) * e, 40 * e, (20 + f[1]) * e));

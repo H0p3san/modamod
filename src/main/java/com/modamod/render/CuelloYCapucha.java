@@ -133,8 +133,7 @@ public final class CuelloYCapucha {
         }
         if (chaqueta != null) {
             float d = Math.max(0F, Calce.dilatacionEfectiva(chaqueta));
-            // También la zona Pecho (2026-10-23): pintado por zonas, la capucha quedaba con el color base.
-            Identifier tela = telaDePieza(chaqueta, RemeraItem.color(chaqueta), false, com.modamod.region.RegionPintura.PECHO);
+            Identifier tela = telaDePieza(chaqueta, RemeraItem.color(chaqueta), false, com.modamod.region.RegionPintura.CAPUCHA);
             if (TopCorte.capuchaArriba(chaqueta)) {
                 if (CabezaCaras.visible(biped)) {
                     ItemStack top = chaqueta;
@@ -529,13 +528,25 @@ public final class CuelloYCapucha {
      * {@code rib}, canales verticales como el tejido de un cuello alto.
      */
     /**
-     * La tela de la capucha o del cuello con los patrones de Tintes (2026-10-23, "vamos con tu recomendacion"): las capas de
-     * toda la prenda y las de {@code region} (el cuello para la polera, el exterior para la capa); sin capas, la lisa de siempre.
+     * Textura de una pieza separada del atlas del cuerpo. La capucha de remera también conserva las capas antiguas
+     * de Prenda entera y Pecho, que se aplicaban sobre su propia textura.
      */
-    static Identifier telaDePieza(ItemStack prenda, int rgb, boolean rib, @org.jetbrains.annotations.Nullable com.modamod.region.RegionPintura region) {
+    static Identifier telaDePieza(ItemStack prenda, int rgb, boolean rib, com.modamod.region.RegionPintura region) {
         java.util.List<com.modamod.region.RegionResolver.CapaPatron> capas = new java.util.ArrayList<>();
         for (var c : prenda.getOrDefault(com.modamod.item.ModamodComponents.CAPAS_TINTE, java.util.List.<com.modamod.region.RegionResolver.CapaPatron>of())) {
-            if (c.region() == com.modamod.region.RegionPintura.TODO || c.region() == region) capas.add(c);
+            switch (region) {
+                case CAPUCHA -> {
+                    if (!c.fueraDeRegion() && (c.region() == region || c.region() == com.modamod.region.RegionPintura.TODO
+                            || c.region() == com.modamod.region.RegionPintura.PECHO)) capas.add(c);
+                }
+                case CUELLO -> {
+                    if (c.region().enAtlasRemera() == com.modamod.region.RegionPintura.TODO || c.region() == region
+                            || c.region() == com.modamod.region.RegionPintura.CAPUCHA && c.fueraDeRegion()) capas.add(c);
+                }
+                default -> {
+                    if (c.region() == com.modamod.region.RegionPintura.TODO || c.region() == region) capas.add(c);
+                }
+            }
         }
         return capas.isEmpty() ? texturaLisa(rgb, rib) : ZonaTextura.plana(rgb, capas, rib);
     }
