@@ -69,6 +69,7 @@ public final class ClothingTextureCache {
             for (NativeImage m : porRegion.values()) if (m != null) m.close();
         CACHE_BORDE_CUELLO.clear();
         CACHE_SOLAPA.clear();
+        CuerpoBaseTextures.limpiar();  // guarda referencias a las imágenes base que se cierran acá abajo
         for (Identifier id : IMAGENES_PROPIAS) {
             NativeImage img = BASE_IMAGE_CACHE.get(id);
             if (img != null) img.close();

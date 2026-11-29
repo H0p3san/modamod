@@ -100,6 +100,8 @@ public final class CuerpoBaseTextures {
         return deTono(tono, perfil, slim);
     }
 
+    private static boolean avisoFallo = false;
+
     @Nullable
     private static Identifier deTono(@Nullable Integer tono, PerfilCuerpo perfil, boolean slim) {
         if (tono == null) return null;
@@ -112,6 +114,11 @@ public final class CuerpoBaseTextures {
         try {
             img = componer(perfil, tono, slim);
         } catch (Exception e) {
+            // Antes se tragaba en silencio y escondió una fuga de GBs (2026-11-29): se anota una vez por sesión.
+            if (!avisoFallo) {
+                avisoFallo = true;
+                org.slf4j.LoggerFactory.getLogger("modamod/cuerpo").warn("[ModaMod] no se pudo componer el cuerpo base {}", clave, e);
+            }
             return null;
         }
 
@@ -214,6 +221,17 @@ public final class CuerpoBaseTextures {
         final int lado = LayoutSkin.LADO * S;
 
         NativeImage img = new NativeImage(lado, lado, true);
+        try {
+            pintarComposicion(img, perfil, mascara, tonoRgb, slim, S, lado);
+        } catch (RuntimeException e) {
+            img.close();  // memoria nativa: si no se cierra acá, nadie la libera
+            throw e;
+        }
+        return img;
+    }
+
+    private static void pintarComposicion(NativeImage img, PerfilCuerpo perfil, @Nullable NativeImage mascara, int tonoRgb,
+                                          boolean slim, int S, int lado) {
         // Arranca vacia: solo se pinta el cuerpo, el resto queda transparente
         // y por ahi se sigue viendo la skin del jugador (la cara, sobre todo).
         for (int y = 0; y < lado; y++) {
@@ -247,7 +265,6 @@ public final class CuerpoBaseTextures {
         NativeImage sombra = mascara != null && !perfil.cuerpo().animal ? mascara : null;
         if (interior.abajo().textura() != null) superponer(img, interior.abajo().textura(), interior.color(), sombra);
         if (interior.arriba().textura() != null) superponer(img, interior.arriba().textura(), interior.color(), sombra);
-        return img;
     }
 
     /** Gris de referencia de una zona vacía (no hay píxeles de esa zona en la máscara). */
@@ -423,6 +440,19 @@ public final class CuerpoBaseTextures {
     }
 
     private static final Map<String, NativeImage> MASCARAS = new HashMap<>();
+    /** Las de {@link #MASCARAS} que son copia propia (brazos adaptados); el resto son de {@link ClothingTextureCache}. */
+    private static final java.util.Set<NativeImage> MASCARAS_PROPIAS = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    /**
+     * Se llama en cada recarga de recursos desde {@link ClothingTextureCache#limpiarCache()} (2026-11-29, "dale,
+     * aplicalo"): esa recarga cierra las imágenes base, y MASCARAS seguía devolviéndolas cerradas. Cada componer
+     * fallaba después de reservar la imagen nueva, la perdía y se reintentaba en cada cuadro (~3 GB/min con shaders).
+     */
+    public static void limpiar() {
+        for (NativeImage m : MASCARAS_PROPIAS) m.close();
+        MASCARAS_PROPIAS.clear();
+        MASCARAS.clear();
+    }
 
     /**
      * La mascara del cuerpo con los brazos del ancho de la skin del jugador
@@ -467,6 +497,7 @@ public final class CuerpoBaseTextures {
             }
         }
         MASCARAS.put(clave, adaptada);
+        MASCARAS_PROPIAS.add(adaptada);
         return adaptada;
     }
 

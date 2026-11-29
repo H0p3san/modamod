@@ -17,8 +17,16 @@
 - **Medición de memoria** (2026-11-29): `client/MemoriaMod` escribe cada 30 s `<juego>/modamod_debug/memoria.csv` (memoria
   comprometida del proceso, buffers directos, heap, imágenes nativas vivas, cachés del mod, FPS); se apaga con
   `-Dmodamod.memoria=false`. `render/ContadorImagenes` + `mixin/NativeImageMemoriaMixin` cuentan TODAS las `NativeImage`
-  vivas (fuera del heap, no las ve la JVM). Comandos: `/modamoddebug memoria`, `... memoria sitios`, `... memoria rastrear`
+  vivas (fuera del heap, no las ve la JVM). Comandos: `/modamoddebug memoria`, `... memoria sitios`, `... memoria rastrear`, `... memoria lwjgl`
   (rastrear guarda el lugar del código que creó cada imagen; arranca apagado porque recorre la pila). `PerfHud` muestra las
   mismas cifras. El mixin tiene `require = 0`: si cambian las firmas de `NativeImage` no cuenta pero el juego arranca.
 - Memoria nativa: los buffers de render (LWJGL, `jemalloc.dll`) no los cuenta NMT. Para separar fuga de retención de jemalloc:
   correr una vez con `-Dorg.lwjgl.system.allocator=system` y comparar la curva de `comprometida_mb`.
+- **Fuga de memoria del cuerpo base** (2026-11-29, ~3 GB/min con shaders, cerraba el juego a ~37 GiB): la recarga de
+  recursos cerraba las imágenes base y `CuerpoBaseTextures.MASCARAS` las seguía devolviendo cerradas; `componer` fallaba
+  después de reservar la imagen, el `catch` de `deTono` la perdía sin cerrarla y se reintentaba en cada cuadro. Arreglo:
+  `CuerpoBaseTextures.limpiar()` desde `ClothingTextureCache.limpiarCache()`, `componer` cierra la imagen si falla y el
+  error se loguea una vez. Regla: toda caché estática que guarde una `NativeImage` de `imagenBase` se vacía en
+  `limpiarCache()`, y ningún `catch` traga un error con una `NativeImage` reservada sin cerrarla. Se encontró con WPR
+  (jemalloc pedido desde Java) y luego el DebugAllocator de LWJGL. `/modamoddebug memoria lwjgl` (con
+  `-Dorg.lwjgl.util.DebugAllocator=true`) escribe `modamod_debug/lwjgl_por_pila.txt` con lo que sigue sin liberar, por pila.

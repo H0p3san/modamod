@@ -29,7 +29,8 @@ import java.util.List;
  * sin shaders) sin herramientas de afuera. Se apaga con {@code -Dmodamod.memoria=false}.
  *
  * <p>Comandos: {@code /modamoddebug memoria} (resumen en el chat y una fila al CSV ahora), {@code ... memoria sitios}
- * (los lugares del código que más imágenes retienen) y {@code ... memoria rastrear} (prende o apaga ese rastreo).
+ * (los lugares del código que más imágenes retienen), {@code ... memoria rastrear} (prende o apaga ese rastreo) y
+ * {@code ... memoria lwjgl} (memoria nativa de LWJGL sin liberar por pila; requiere el DebugAllocator).
  */
 public final class MemoriaMod {
 
@@ -74,6 +75,10 @@ public final class MemoriaMod {
                             ContadorImagenes.rastrear = !ContadorImagenes.rastrear;
                             ctx.getSource().sendFeedback(Text.literal("[memoria] rastreo por lugar de origen: "
                                     + (ContadorImagenes.rastrear ? "prendido (solo cuenta las imágenes nuevas)" : "apagado")));
+                            return 1;
+                        }))
+                        .then(ClientCommandManager.literal("lwjgl").executes(ctx -> {
+                            for (String l : reporteLwjgl()) ctx.getSource().sendFeedback(Text.literal(l));
                             return 1;
                         })))));
         if (!ACTIVA) return;
@@ -145,6 +150,40 @@ public final class MemoriaMod {
         } catch (IOException | RuntimeException e) {
             LOG.warn("[ModaMod] no se pudo escribir la medición de memoria", e);
         }
+    }
+
+    /**
+     * Memoria nativa de LWJGL (jemalloc) sin liberar, agrupada por pila (2026-11-29, "Comando en el mod"): WPR mostró que
+     * con shaders el 96 % de lo que crece lo pide código Java por {@code MemoryUtil} y no se ve qué clase. Solo anda con
+     * {@code -Dorg.lwjgl.util.DebugAllocator=true} en los argumentos de Java; escribe {@code lwjgl_por_pila.txt}.
+     */
+    private static List<String> reporteLwjgl() {
+        if (!Boolean.getBoolean("org.lwjgl.util.DebugAllocator")) {
+            return List.of("[memoria] falta -Dorg.lwjgl.util.DebugAllocator=true en los argumentos de Java de la instancia");
+        }
+        java.util.Map<String, long[]> porPila = new java.util.HashMap<>();   // pila -> {bytes, pedidos}
+        org.lwjgl.system.MemoryUtil.memReport((dir, bytes, hilo, nombreHilo, traza) -> {
+            StringBuilder sb = new StringBuilder();
+            if (traza != null) for (int i = 0; i < Math.min(traza.length, 14); i++) sb.append("      at ").append(traza[i]).append('\n');
+            long[] v = porPila.computeIfAbsent(sb.toString(), k -> new long[2]);
+            v[0] += bytes; v[1]++;
+        }, org.lwjgl.system.MemoryUtil.MemoryAllocationReport.Aggregate.GROUP_BY_STACKTRACE, false);  // ALL junta todo en una fila sin pila
+        long total = porPila.values().stream().mapToLong(v -> v[0]).sum();
+        var orden = porPila.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue()[0], a.getValue()[0])).limit(25).toList();
+        StringBuilder sb = new StringBuilder(String.format(java.util.Locale.ROOT,
+                "memoria LWJGL sin liberar: %.1f MB en %d pilas (las más pesadas primero)%n", mb(total), porPila.size()));
+        for (var e : orden) sb.append(String.format(java.util.Locale.ROOT, "%n%9.1f MB  %d pedidos%n%s", mb(e.getValue()[0]), e.getValue()[1], e.getKey()));
+        Path a = archivo().resolveSibling("lwjgl_por_pila.txt");
+        try {
+            Files.createDirectories(a.getParent());
+            Files.writeString(a, sb.toString());
+        } catch (IOException e) {
+            LOG.warn("[ModaMod] no se pudo escribir lwjgl_por_pila.txt", e);
+        }
+        String primera = orden.isEmpty() ? "(nada)" : orden.get(0).getKey().lines().findFirst().orElse("").trim();
+        return List.of(String.format(java.util.Locale.ROOT, "[memoria] LWJGL sin liberar: %.0f MB; la pila más pesada: %.0f MB %s",
+                        mb(total), orden.isEmpty() ? 0 : mb(orden.get(0).getValue()[0]), primera),
+                "[memoria] detalle en " + a);
     }
 
     private static void escribirSitios() {
