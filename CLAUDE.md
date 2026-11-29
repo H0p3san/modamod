@@ -14,3 +14,11 @@
   `IconoPrenda.plantillaDe`, `ModItems` (molde), `Modamod` (pestaña creativa), lang es_ar/en_us, modelo, receta y logro.
 - **Tiradores** (2026-11-25): `CuelloRecorte.recortarTiradores`; peto con la curva de `DelantalForma.PETO`, tiras de 2
   texeles, escote de 3 filas adelante y 6 atrás, sisa de 5 filas en los costados. Ícono provisorio (copia del cuadrado).
+- **Medición de memoria** (2026-11-29): `client/MemoriaMod` escribe cada 30 s `<juego>/modamod_debug/memoria.csv` (memoria
+  comprometida del proceso, buffers directos, heap, imágenes nativas vivas, cachés del mod, FPS); se apaga con
+  `-Dmodamod.memoria=false`. `render/ContadorImagenes` + `mixin/NativeImageMemoriaMixin` cuentan TODAS las `NativeImage`
+  vivas (fuera del heap, no las ve la JVM). Comandos: `/modamoddebug memoria`, `... memoria sitios`, `... memoria rastrear`
+  (rastrear guarda el lugar del código que creó cada imagen; arranca apagado porque recorre la pila). `PerfHud` muestra las
+  mismas cifras. El mixin tiene `require = 0`: si cambian las firmas de `NativeImage` no cuenta pero el juego arranca.
+- Memoria nativa: los buffers de render (LWJGL, `jemalloc.dll`) no los cuenta NMT. Para separar fuga de retención de jemalloc:
+  correr una vez con `-Dorg.lwjgl.system.allocator=system` y comparar la curva de `comprometida_mb`.

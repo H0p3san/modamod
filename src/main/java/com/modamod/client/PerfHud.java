@@ -85,6 +85,7 @@ public final class PerfHud {
         java.util.List<String> lineas = new java.util.ArrayList<>();
         lineas.add(String.format("ModaMod perf  %d FPS  cuadro %.1f ms (pico %.0f)", mc.getCurrentFps(), promedioCuadro, picoCuadro));
         lineas.add(String.format("memoria JVM %.0f / %.0f MB (%.0f%%)", usada, maxima, 100 * usada / maxima));
+        lineas.addAll(MemoriaMod.lineasHud());
         lineas.add("-- ms por cuadro: prom / pico  (llamadas)");
         for (Perf.Seccion s : Perf.Seccion.values()) {
             int i = s.ordinal();

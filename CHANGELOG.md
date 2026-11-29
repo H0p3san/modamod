@@ -2,6 +2,7 @@
 
 ## Sin publicar
 
+- **Medición de memoria**: log CSV cada 30 s (`modamod_debug/memoria.csv`), conteo de imágenes nativas vivas y comandos `/modamoddebug memoria [sitios|rastrear]`; el HUD de rendimiento suma la memoria comprometida y las imágenes nativas.
 - **Cuello Tiradores**: peto de jardinera con una tira por hombro y la espalda más baja que el frente. Molde nuevo (molde en blanco + tijeras + remera + 2 cuero). Ícono provisorio (el del cuadrado).
 
 ## 0.2.0-alpha (2026-11-15)

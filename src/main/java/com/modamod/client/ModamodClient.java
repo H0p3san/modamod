@@ -125,6 +125,7 @@ public class ModamodClient implements ClientModInitializer {
             PerfHud.init();
             GuionDebug.init();
         }
+        MemoriaMod.init();   // medición de memoria: siempre (el CSV es chico), no solo en debug
         ElegirCuerpoCliente.init();
         TwirlCliente.init();
         ParticulasTrim.init();

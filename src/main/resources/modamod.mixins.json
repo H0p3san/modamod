@@ -29,7 +29,8 @@
     "BannerRendererMixin",
     "BuiltinModelItemRendererMixin",
     "ClientPlayerEntityCintaMixin",
-    "ElytraFeatureRendererMixin"
+    "ElytraFeatureRendererMixin",
+    "NativeImageMemoriaMixin"
   ],
   "injectors": {
     "defaultRequire": 1
