@@ -5,7 +5,7 @@ import com.modamod.tinturas.TinturasBlockEntity.Categoria;
 
 /**
  * Zonas de la Estación de Tintes (2026-10-12, plan de GUIs: mismo esquema "visor enfocado + tira de zonas" que la
- * Modeladora): cada categoría agrupa sus cuadraditos (índices de {@link TinturasBlockEntity#regionDe}) en 1 a 4 zonas
+ * Modeladora): cada categoría agrupa sus cuadraditos (índices de {@link TinturasBlockEntity#regionDe}) en zonas
  * de a 3 como mucho; la pantalla muestra solo los de la zona activa y el visor se acerca a su {@link Enfoque}.
  */
 public final class ZonasTintes {
@@ -19,7 +19,8 @@ public final class ZonasTintes {
     private static final Zona[][] ZONAS = {
             // Remera / Top: 0-1 prenda entera, 2 pecho, 3 cuello, 4-5 mangas, 6 borde de abajo, 7 solapas, 8 puños
             {z("cabeza_cuello", Enfoque.CABEZA, 3, 7), z("torso", Enfoque.TORSO, 2, 6),
-                    z("brazos", Enfoque.BRAZOS, 4, 5, 8), z("entero", Enfoque.ENTERO, 0, 1)},
+                    z("brazos", Enfoque.BRAZOS, 4, 5, 8), z("entero", Enfoque.ENTERO, 0, 1),
+                    z("capucha", Enfoque.CABEZA, TinturasBlockEntity.CASILLA_CAPUCHA)},
             // Pantalón: 0 cintura, 1-3 prenda entera, 5-6 botamangas
             {z("cintura", Enfoque.CINTURA, 0), z("piernas", Enfoque.PIERNAS, 5, 6), z("entero", Enfoque.ENTERO, 1, 2, 3)},
             // Medias: 0-3 cortes sup./inf. de cada pierna, 5-10 prenda entera

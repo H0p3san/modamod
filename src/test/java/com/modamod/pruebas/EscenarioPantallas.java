@@ -118,6 +118,7 @@ public final class EscenarioPantallas {
         });
         r.hacer("volver a creativo", 0, c -> enServidor(c, () -> jugador(c).changeGameMode(GameMode.CREATIVE)));
         r.paso("esperar modo creativo", c -> c.interactionManager.hasCreativeInventory());
+        FlujoTintes.capucha(r);
         r.hacer("colocar Modeladora y Telar creativas", 10, c -> {
             BlockPos base = jugador(c).getBlockPos();
             posModeladora = base.add(2, 0, 0);

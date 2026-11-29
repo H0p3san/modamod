@@ -4,6 +4,7 @@ import com.modamod.maquina.MaquinaBlockEntity;
 import com.modamod.item.ClothingPatternItem;
 import com.modamod.item.TamanoPatron;
 import com.modamod.region.Lado;
+import com.modamod.region.RegionPintura;
 import com.modamod.region.RegionResolver;
 import net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerFactory;
 import net.minecraft.block.BlockState;
@@ -123,6 +124,7 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
      * Reemplaza a las 3 capas fijas + la lista de fijadas de antes.
      */
     public static final int CASILLAS = 12;
+    public static final int CASILLA_CAPUCHA = 9;
     /** Pollera no tiene esquema: sus capas son 3 cuadraditos sueltos, todos de prenda entera. */
     public static final int CASILLAS_POLLERA = 3;
     /** Capa (2026-09-29, "forro aparte"): Exterior, Forro y Detalles (capucha y cuello alto). */
@@ -575,7 +577,7 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
             TODO, TODO, com.modamod.region.RegionPintura.PECHO, com.modamod.region.RegionPintura.CUELLO,
             com.modamod.region.RegionPintura.MANGA_IZQ, com.modamod.region.RegionPintura.MANGA_DER,
             com.modamod.region.RegionPintura.BORDE_INFERIOR, com.modamod.region.RegionPintura.SOLAPAS,
-            com.modamod.region.RegionPintura.PUNOS};
+            com.modamod.region.RegionPintura.PUNOS, com.modamod.region.RegionPintura.CAPUCHA};
     private static final com.modamod.region.RegionPintura[] ZONAS_PANTALON = {
             com.modamod.region.RegionPintura.CINTURA, TODO,
             com.modamod.region.RegionPintura.LADO_DER, com.modamod.region.RegionPintura.LADO_IZQ, null,
@@ -784,7 +786,7 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
         if (cat != null) {
             // Solo lo FIJADO es el diseño (2026-09-27, "chincheta por
             // cuadradito") — se relee ahora, no al insertar.
-            List<RegionResolver.CapaPatron> capas = be.capasDe(cat, false);
+            List<RegionResolver.CapaPatron> capas = be.capasDe(cat, resultado);
             if (!capas.isEmpty()) {
                 resultado = resultado.copy();
                 be.pintar(resultado, cat, false, be.apliqueEnCurso);
@@ -879,12 +881,28 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
 
     public boolean simetriaCalzado() { return simetriaCalzado; }
 
-    /** Cuántas zonas muestra la pantalla: el pie izquierdo se esconde con la simetría prendida. */
+    /** La última zona de la remera requiere capucha y la del calzado, asimetría. */
     public int zonasVisibles() {
-        return categoria == Categoria.CALZADO && simetriaCalzado ? 1 : ZonasTintes.cantidad(categoria);
+        int total = ZonasTintes.cantidad(categoria);
+        if (categoria == Categoria.CALZADO && simetriaCalzado
+                || categoria == Categoria.REMERA && !casillaDisponible(categoria, CASILLA_CAPUCHA)) return total - 1;
+        return total;
     }
+
+    private boolean casillaDisponible(Categoria cat, int i) {
+        return casillaDisponible(cat, i, salida.isEmpty() ? prendaEntrada : salida);
+    }
+
+    private static boolean casillaDisponible(Categoria cat, int i, ItemStack prenda) {
+        return regionDe(cat, i) != null && (cat != Categoria.REMERA || i != CASILLA_CAPUCHA
+                || com.modamod.item.TopCorte.tieneCapucha(prenda));
+    }
+
     /** El cuadradito que editan los sliders/botones ahora mismo (de la categoría actual). */
-    public int seleccionada() { return seleccionada[categoria.ordinal()]; }
+    public int seleccionada() {
+        int i = seleccionada[categoria.ordinal()];
+        return casillaDisponible(categoria, i) ? i : primeraUsable(categoria);
+    }
     /** El cuadradito {@code i} de la categoría actual. */
     public Casilla casilla(int i) { return casillas[categoria.ordinal()][i]; }
     private Casilla casillaSeleccionada() { return casilla(seleccionada()); }
@@ -950,7 +968,7 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
      * mostraba y el teñido no aplicaba.
      */
     public boolean enBorrador(Categoria cat, int i) {
-        if (regionDe(cat, i) == null) return false;
+        if (!casillaDisponible(cat, i)) return false;
         // Solo lo fijado entra (2026-10-12, "cuando despinee un cuadrado que deje de pintar la preview"): antes el
         // cuadradito elegido también pintaba aunque no estuviera fijado.
         return casillas[cat.ordinal()][i].fijada;
@@ -1014,25 +1032,19 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
     }
 
     /**
-     * Las capas de {@code cat}, en orden de pintado. {@code borrador}=true
-     * es la vista previa (fijadas + la seleccionada); false es lo que se
-     * APLICA de verdad: solo las fijadas. En los dos casos el patrón es el
-     * molde del slot si hay uno, y si no el fijado — 2026-09-28: antes el
-     * teñido usaba SIEMPRE el fijado, así que poner un molde en un
-     * cuadradito ya fijado (sin volver a clavar la chincheta) se veía en la
-     * vista previa pero no salía en la prenda.
+     * Capas fijadas y visibles del diseño que se aplica a la prenda, en orden de pintado.
+     * El patrón es el molde del slot si hay uno, o el fijado.
      */
-    public List<RegionResolver.CapaPatron> capasDe(Categoria cat, boolean borrador) {
+    private List<RegionResolver.CapaPatron> capasDe(Categoria cat, ItemStack prenda) {
         List<RegionResolver.CapaPatron> capas = new ArrayList<>();
         int c = cat.ordinal();
         for (int k = 0; k < CASILLAS; k++) {
             int i = orden[c][k];
             com.modamod.region.RegionPintura region = regionDe(cat, i);
-            if (region == null) continue;
+            if (!casillaDisponible(cat, i, prenda)) continue;
             Casilla cas = casillas[c][i];
             Identifier patron;
-            if (borrador ? !enBorrador(cat, i) : !cas.fijada) continue;
-            if (cas.oculta) continue;
+            if (!cas.fijada || cas.oculta) continue;
             patron = patronEnBorrador(cat, i);
             // Con fondo, el último color va liso debajo del patrón y el patrón usa los otros.
             boolean fondo = cas.fondo && patron != null && cas.colores > 1;
@@ -1339,7 +1351,7 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
         }
         if (id >= BTN_SELECCIONAR_BASE && id < BTN_SELECCIONAR_BASE + CASILLAS) {
             int i = id - BTN_SELECCIONAR_BASE;
-            if (regionDe(categoria, i) == null || seleccionada() == i) return false;
+            if (!casillaDisponible(categoria, i) || seleccionada() == i) return false;
             seleccionada[categoria.ordinal()] = i;
             return true;
         }
@@ -1384,7 +1396,7 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
      * </ul>
      */
     private boolean chincheta(int i) {
-        if (regionDe(categoria, i) == null) return false;
+        if (!casillaDisponible(categoria, i)) return false;
         seleccionada[categoria.ordinal()] = i;
         Casilla cas = casilla(i);
         int slot = casillaSlot(categoria, i);
@@ -1444,7 +1456,7 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
 
     /** Fija el patrón {@code id} de la bolsa en el cuadradito {@code i} de la categoría actual, sin gastarlo. */
     public boolean elegirPatron(int i, Identifier id) {
-        if (estado == Estado.TINIENDO || regionDe(categoria, i) == null || bolsaPatrones.getOrDefault(id, 0) <= 0) return false;
+        if (estado == Estado.TINIENDO || !casillaDisponible(categoria, i) || bolsaPatrones.getOrDefault(id, 0) <= 0) return false;
         if (!(net.minecraft.registry.Registries.ITEM.get(id) instanceof ClothingPatternItem p)) return false;
         seleccionada[categoria.ordinal()] = i;
         Casilla cas = casilla(i);
@@ -1776,13 +1788,13 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
         List<com.modamod.aplique.Aplique> l = stack.get(com.modamod.item.ModamodComponents.APLIQUES);
         return linea() && l != null && !l.isEmpty()
                 && !com.modamod.prenda.Prendas.es(stack, com.modamod.prenda.CategoriaDePrenda.APLIQUE)
-                && hayFijadas(Categoria.APLIQUE) && !capasDe(Categoria.APLIQUE, false).isEmpty();
+                && hayFijadas(Categoria.APLIQUE) && !capasDe(Categoria.APLIQUE, stack).isEmpty();
     }
 
     /** {@link #lineaTineApliques} y a la prenda en sí no hay nada que teñirle: el ciclo es solo de apliques. */
     private boolean soloApliquesEnLinea(ItemStack stack) {
         Categoria cat = categoriaDe(stack);
-        return lineaTineApliques(stack) && (cat == null || capasDe(cat, false).isEmpty());
+        return lineaTineApliques(stack) && (cat == null || capasDe(cat, stack).isEmpty());
     }
 
     @Nullable
@@ -1792,8 +1804,8 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
         if (!salida.isEmpty()) return Text.translatable("modamod.tinturas.aviso.salida_ocupada");
         if (cat == null) return Text.translatable("modamod.tinturas.aviso.no_es_prenda");
         if (!hayFijadas(cat)) return Text.translatable("modamod.tinturas.aviso.sin_fijada_seleccionada");
-        if (capasDe(cat, false).isEmpty()) return Text.translatable("modamod.tinturas.aviso.todas_ocultas");
-        boolean[] canalUsado = canalesUsados(cat);
+        if (capasDe(cat, stack).isEmpty()) return Text.translatable("modamod.tinturas.aviso.todas_ocultas");
+        boolean[] canalUsado = canalesUsados(cat, stack);
         for (int canal = 0; canal < 4; canal++) {
             if (canalUsado[canal] && cargas[canal] <= 0 && !com.modamod.util.MaquinaCreativa.es(this)) {
                 return Text.translatable("modamod.tinturas.aviso.sin_tinte",
@@ -1804,11 +1816,11 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
     }
 
     /** Los canales que usa el diseño fijado de {@code cat}: 1 dosis por canal, no por capa (la transparencia no gasta). */
-    private boolean[] canalesUsados(Categoria cat) {
+    private boolean[] canalesUsados(Categoria cat, ItemStack prenda) {
         boolean[] canalUsado = new boolean[4];
         for (int i = 0; i < CASILLAS; i++) {
             Casilla cas = casillas[cat.ordinal()][i];
-            if (regionDe(cat, i) == null || !cas.fijada || cas.oculta) continue;
+            if (!casillaDisponible(cat, i, prenda) || !cas.fijada || cas.oculta) continue;
             for (int col = 0; col < cas.colores; col++) {
                 for (int canal = 0; canal < 4; canal++) if (cas.mezclaDe(col)[canal] > 0) canalUsado[canal] = true;
             }
@@ -1825,7 +1837,7 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
     private boolean pasaDeLargo(ItemStack stack) {
         Categoria cat = categoriaDe(stack);
         return com.modamod.util.InventarioUtil.enCadena && linea() && estado == Estado.REPOSO
-                && prendaEntrada.isEmpty() && salida.isEmpty() && (cat == null || capasDe(cat, false).isEmpty())
+                && prendaEntrada.isEmpty() && salida.isEmpty() && (cat == null || capasDe(cat, stack).isEmpty())
                 && !lineaTineApliques(stack);
     }
 
@@ -1841,7 +1853,7 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
         if (cat != null && estado == Estado.REPOSO) categoria = cat;   // la GUI sigue a la prenda que entra (2026-10-04)
         Text motivo = motivoParaNoTenir(stack, cat);
         if (motivo != null) return motivo;
-        boolean[] canalUsado = canalesUsados(cat);
+        boolean[] canalUsado = canalesUsados(cat, stack);
         for (int canal = 0; canal < 4; canal++) {
             if (canalUsado[canal] && !com.modamod.util.MaquinaCreativa.es(this)) cargas[canal]--;
         }
@@ -1887,7 +1899,7 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
         // El banner (2026-10-24): solo las capas; su color base es el del banner y lo dibuja BannerHD. Máscara y barbijo
         // igual, sobre blanco (CaraRenderer).
         if (cat == Categoria.BANNER || cat == Categoria.CARA) {
-            List<RegionResolver.CapaPatron> capas = capasDe(cat, borrador);
+            List<RegionResolver.CapaPatron> capas = capasDe(cat, stack);
             if (capas.isEmpty()) stack.remove(com.modamod.item.ModamodComponents.CAPAS_TINTE);
             else stack.set(com.modamod.item.ModamodComponents.CAPAS_TINTE, List.copyOf(capas));
             return;
@@ -1895,11 +1907,13 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
         // Con un aplique elegido se pinta el aplique, tambien en sombrero, cinto y calzado: antes este camino pintaba las
         // zonas de la prenda con los cuadraditos del aplique y el aplique quedaba igual.
         if (cat != Categoria.APLIQUE && stack.getItem() instanceof com.modamod.item.ZonasTenibles zt) {
-            pintarZonas(stack, zt, capasDe(cat, borrador));
+            pintarZonas(stack, zt, capasDe(cat, stack));
             return;
         }
         if (cat != Categoria.APLIQUE) {
-            pintarStack(stack, capasDe(cat, borrador));
+            List<RegionResolver.CapaPatron> capas = capasDe(cat, stack);
+            if (cat == Categoria.REMERA && com.modamod.item.TopCorte.tieneCapucha(stack)) pintarRemeraConCapucha(stack, capas);
+            else pintarStack(stack, capas);
             return;
         }
         // Un aplique ya puesto en la prenda (2026-11-09, "el sistema de retazos para colorear apliques no me cierra"):
@@ -1947,7 +1961,7 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
         }
         // Las tramas de cada zona van como capas (las lisas ya están en los colores de arriba).
         List<RegionResolver.CapaPatron> tramas = new ArrayList<>();
-        for (RegionResolver.CapaPatron capa : capasDe(cat, borrador)) if (!capa.lisa()) tramas.add(capa);
+        for (RegionResolver.CapaPatron capa : capasDe(cat, ItemStack.EMPTY)) if (!capa.lisa()) tramas.add(capa);
         return new TelaAplique(List.of(nuevos[0], nuevos[1], nuevos[2]), tramas);
     }
 
@@ -1971,6 +1985,32 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
         }
         if (todas.isEmpty()) stack.remove(com.modamod.item.ModamodComponents.CAPAS_TINTE);
         else stack.set(com.modamod.item.ModamodComponents.CAPAS_TINTE, List.copyOf(todas));
+    }
+
+    private static void pintarRemeraConCapucha(ItemStack stack, List<RegionResolver.CapaPatron> capas) {
+        if (capas.isEmpty()) return;
+        boolean pintaCapucha = capas.stream().anyMatch(c -> c.region() == RegionPintura.CAPUCHA);
+        boolean pintaCuerpo = capas.stream().anyMatch(c -> c.region() != RegionPintura.CAPUCHA);
+        List<RegionResolver.CapaPatron> nuevas = new ArrayList<>();
+        List<RegionResolver.CapaPatron> anteriores = stack.getOrDefault(com.modamod.item.ModamodComponents.CAPAS_TINTE, List.of());
+        for (var anterior : anteriores) {
+            RegionPintura region = anterior.region();
+            if (!pintaCuerpo && region != RegionPintura.CAPUCHA) nuevas.add(sinCapucha(anterior));
+            if (!pintaCapucha && (region == RegionPintura.CAPUCHA || region == RegionPintura.TODO || region == RegionPintura.PECHO)) {
+                nuevas.add(RegionResolver.conRegion(anterior, RegionPintura.CAPUCHA));
+            }
+        }
+        for (var capa : capas) nuevas.add(sinCapucha(capa));
+        // El color base sigue siendo compartido. Los lisos del cuerpo se guardan como capas.
+        stack.set(com.modamod.item.ModamodComponents.CAPAS_TINTE, List.copyOf(nuevas));
+    }
+
+    private static RegionResolver.CapaPatron sinCapucha(RegionResolver.CapaPatron capa) {
+        return switch (capa.region()) {
+            case TODO -> RegionResolver.conRegion(capa, RegionPintura.REMERA_SIN_CAPUCHA);
+            case PECHO -> RegionResolver.conRegion(capa, RegionPintura.PECHO_SIN_CAPUCHA);
+            default -> capa;
+        };
     }
 
     private static void pintarStack(ItemStack stack, List<RegionResolver.CapaPatron> capas) {
@@ -2031,19 +2071,24 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
     private static final int OPACIDAD_VELO = 60;
 
     private ItemStack conVelo(ItemStack stack, @Nullable Categoria cat, int resaltada) {
-        if (resaltada < 0 || cat != categoria) return stack;
-        com.modamod.region.RegionPintura region = regionDe(cat, resaltada);
-        // Prenda entera: no hay "resto" que apagar.
-        if (region == null || region == com.modamod.region.RegionPintura.TODO) return stack;
+        if (cat == null || cat != categoria || !casillaDisponible(cat, resaltada, stack)) return stack;
+        RegionPintura region = regionDe(cat, resaltada);
+        boolean velarCapucha = com.modamod.item.TopCorte.tieneCapucha(stack) && region != RegionPintura.CAPUCHA;
+        if (region == RegionPintura.TODO && !velarCapucha) return stack;
         List<RegionResolver.CapaPatron> capas = new ArrayList<>(
                 stack.getOrDefault(com.modamod.item.ModamodComponents.CAPAS_TINTE, List.of()));
-        capas.add(new RegionResolver.CapaPatron(null, 0x000000, TamanoPatron.GRANDE, 0f, 0.5f,
+        if (region != RegionPintura.TODO) capas.add(velo(region, true));
+        if (velarCapucha) capas.add(velo(RegionPintura.CAPUCHA, false));
+        stack.set(com.modamod.item.ModamodComponents.CAPAS_TINTE, List.copyOf(capas));
+        return stack;
+    }
+
+    private static RegionResolver.CapaPatron velo(RegionPintura region, boolean fueraDeRegion) {
+        return new RegionResolver.CapaPatron(null, 0x000000, TamanoPatron.GRANDE, 0f, 0.5f,
                 com.modamod.render.PatronGenerador.Forma.ALTERNADO, false, region,
                 com.modamod.region.ModoMezcla.MULTIPLICAR, OPACIDAD_VELO,
                 com.modamod.render.Repeticion.GRILLA, 0, List.of(), false,
-                com.modamod.render.Variacion.FIJO, true));
-        stack.set(com.modamod.item.ModamodComponents.CAPAS_TINTE, List.copyOf(capas));
-        return stack;
+                com.modamod.render.Variacion.FIJO, fueraDeRegion);
     }
 
     /**
@@ -2215,7 +2260,7 @@ public class TinturasBlockEntity extends MaquinaBlockEntity
             if (!stack.isEmpty() && casilla >= 0 && casilla < CASILLAS * Categoria.values().length) {
                 Categoria cat = Categoria.values()[casilla / CASILLAS];
                 int i = casilla % CASILLAS;
-                if (cat == categoria && regionDe(cat, i) != null && stack.getItem() instanceof ClothingPatternItem) {
+                if (cat == categoria && casillaDisponible(cat, i) && stack.getItem() instanceof ClothingPatternItem) {
                     if (stack.getCount() > 1) stack.setCount(1);
                     chincheta(i);
                 }

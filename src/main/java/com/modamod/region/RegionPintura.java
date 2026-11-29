@@ -57,7 +57,10 @@ public enum RegionPintura implements StringIdentifiable {
     // cual sea su largo. Nuevo al final.
     PUNOS("punos"),
     /** El ruedo de piel de la pollera: la última fila de la tira de tela (la franja aparte, 2026-11-04). */
-    RUEDO("ruedo");
+    RUEDO("ruedo"),
+    CAPUCHA("capucha"),
+    // TODO y PECHO de las remeras viejas también pintaban su capucha.
+    REMERA_SIN_CAPUCHA("remera_sin_capucha"), PECHO_SIN_CAPUCHA("pecho_sin_capucha");
 
     public final String clave;
 
@@ -71,7 +74,15 @@ public enum RegionPintura implements StringIdentifiable {
     }
 
     public String traduccion() {
-        return "modamod.region_pintura." + clave;
+        return "modamod.region_pintura." + enAtlasRemera().clave;
+    }
+
+    public RegionPintura enAtlasRemera() {
+        return switch (this) {
+            case REMERA_SIN_CAPUCHA -> TODO;
+            case PECHO_SIN_CAPUCHA -> PECHO;
+            default -> this;
+        };
     }
 
     /** Filas (de las 12 de la caja) que ocupa el cuello/borde inferior — aproximado, ajustable a ojo jugando. */
@@ -140,9 +151,9 @@ public enum RegionPintura implements StringIdentifiable {
      */
     public Parte parte(Categoria cat) {
         return switch (this) {
-            case TODO, CAPA_EXTERIOR, CAPA_FORRO, CAPA_DETALLES, DELANTAL_PETO, DELANTAL_FALDA,
+            case TODO, CAPUCHA, REMERA_SIN_CAPUCHA, CAPA_EXTERIOR, CAPA_FORRO, CAPA_DETALLES, DELANTAL_PETO, DELANTAL_FALDA,
                  ZONA_1, ZONA_2, ZONA_3, ZONA_4, ZONA_5, ZONA_6 -> null;
-            case CUELLO, BORDE_INFERIOR, PECHO, CINTURA, RUEDO, SOLAPAS, SOLAPA_PICO, SOLAPA_REDONDA, SOLAPA_CHAL,
+            case CUELLO, BORDE_INFERIOR, PECHO, PECHO_SIN_CAPUCHA, CINTURA, RUEDO, SOLAPAS, SOLAPA_PICO, SOLAPA_REDONDA, SOLAPA_CHAL,
                  SOLAPA_PICO_ABIERTA, SOLAPA_REDONDA_ABIERTA, SOLAPA_CHAL_ABIERTA, SOLAPA_PIEL, SOLAPA_PIEL_ABIERTA, SOLAPA_CAMISA -> Parte.TORSO;
             case MANGA_IZQ, PUNOS -> Parte.BRAZO_IZQ;
             case MANGA_DER -> Parte.BRAZO_DER;
@@ -183,7 +194,7 @@ public enum RegionPintura implements StringIdentifiable {
     /** Filas [desde,hasta) de las 12 de esa {@link Parte} que ocupa esta región. */
     private int[] filas() {
         return switch (this) {
-            case TODO, MANGA_IZQ, MANGA_DER, CAPA_EXTERIOR, CAPA_FORRO, CAPA_DETALLES, DELANTAL_PETO, DELANTAL_FALDA,
+            case TODO, CAPUCHA, REMERA_SIN_CAPUCHA, MANGA_IZQ, MANGA_DER, CAPA_EXTERIOR, CAPA_FORRO, CAPA_DETALLES, DELANTAL_PETO, DELANTAL_FALDA,
                  ZONA_1, ZONA_2, ZONA_3, ZONA_4, ZONA_5, ZONA_6, LADO_IZQ, LADO_DER, PUNOS -> new int[]{0, 12};
             case CUELLO -> new int[]{0, FILAS_CUELLO};
             case BORDE_INFERIOR -> new int[]{12 - FILAS_BORDE, 12};
@@ -191,7 +202,7 @@ public enum RegionPintura implements StringIdentifiable {
             case INF_IZQ, INF_DER -> new int[]{6, 12};
             // Desde la fila 0: el Cuello ya no es una banda de filas sino el
             // borde del escote (se pinta encima, ver requiereBordeCuello).
-            case PECHO -> new int[]{0, 12 - FILAS_BORDE};
+            case PECHO, PECHO_SIN_CAPUCHA -> new int[]{0, 12 - FILAS_BORDE};
             case SOLAPAS, SOLAPA_PICO, SOLAPA_REDONDA, SOLAPA_CHAL, SOLAPA_PICO_ABIERTA, SOLAPA_REDONDA_ABIERTA,
                  SOLAPA_CHAL_ABIERTA, SOLAPA_PIEL, SOLAPA_PIEL_ABIERTA, SOLAPA_CAMISA -> new int[]{0, FILAS_SOLAPA};
             case CINTURA -> new int[]{12 - FILAS_CINTURA, 12};
@@ -212,6 +223,9 @@ public enum RegionPintura implements StringIdentifiable {
 
     /** Como {@link #rects(Categoria, int)}, con las regiones adaptadas al largo de la prenda (ver {@link #filas(int, java.util.function.Function)}). */
     public List<CajaSkin.Rect> rects(Categoria cat, int escala, int torso, java.util.function.Function<Lado, int[]> visibles) {
+        if (this == CAPUCHA) return List.of(); // Su textura es independiente del atlas corporal.
+        RegionPintura regionAtlas = enAtlasRemera();
+        if (regionAtlas != this) return regionAtlas.rects(cat, escala, torso, visibles);
         // Capa: en px de la textura de 64 (cuboide 10x16x1 en uv 0,0 y
         // detalles 12x8x2 en uv 24,0). Exterior = cara del frente + la tapa
         // de arriba y el canto derecho; forro = cara de atrás + tapa de abajo

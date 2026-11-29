@@ -57,7 +57,7 @@ public class TinturasScreen extends HandledScreen<TinturasScreenHandler> {
     // Sectores (coordenadas locales de la ventana).
     private static final int VISOR_X1 = 8, VISOR_Y1 = 24, VISOR_X2 = 312, VISOR_Y2 = 302;
     private static final int TIRA_X = X_COL, TIRA_Y = 43, TIRA_ANCHO = ANCHO_COL, TIRA_ALTO = 18;
-    private static final int MAX_ZONAS = 4;
+    private static final int MAX_ZONAS = 5;
     /** Pestañas de controles: y de la franja, y de los controles y x de arranque. */
     private static final int PESTANAS_Y = 136, CY = 156, CX = X_COL + 2;
     private static final int N_PESTANAS = 5;
@@ -662,7 +662,7 @@ public class TinturasScreen extends HandledScreen<TinturasScreenHandler> {
         if (handler.zonaActiva >= zonas) handler.zonaActiva = 0;
         // Si lo elegido no es de la zona activa (cambió desde otro lado), la zona sigue al cuadradito elegido.
         int zonaDeSel = ZonasTintes.zonaDe(cat, sel);
-        if (zonaDeSel >= 0 && zonaDeSel != ultimaZonaDeSel) {
+        if (zonaDeSel >= 0 && zonaDeSel < zonas && zonaDeSel != ultimaZonaDeSel) {
             ultimaZonaDeSel = zonaDeSel;
             handler.zonaActiva = zonaDeSel;
         }

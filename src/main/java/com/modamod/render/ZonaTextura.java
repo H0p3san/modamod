@@ -102,7 +102,9 @@ public final class ZonaTextura {
         for (CapaPatron c : capas) {
             NativeImage m = PatronGenerador.mascaraDeCapa("zona", c);
             if (!c.lisa() && m == null) continue;
-            mascaras.add(ClothingTextureCache.CapaMascara.de(c, m, null));
+            // El velo invertido de la capucha cubre toda la textura plana del cuello.
+            mascaras.add(ClothingTextureCache.CapaMascara.de(c, m, c.region() == RegionPintura.CAPUCHA && c.fueraDeRegion()
+                    ? List.of() : null));
         }
         int base = 0xFF000000 | ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF);
         NativeImage img = new NativeImage(TEX, TEX, true);
