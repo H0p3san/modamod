@@ -1,10 +1,15 @@
 package com.modamod.maniqui;
 
 import com.modamod.Modamod;
+import com.modamod.body.PerfilCuerpo;
+import com.modamod.body.PerfilesDeCuerpo;
 import com.modamod.prenda.Parte;
+import com.modamod.prenda.Prendas;
+import com.modamod.render.CuerpoBaseTextures;
 import com.modamod.render.GarmentFeatureRenderer;
-import com.modamod.render.Pieza;
-import com.modamod.render.PiezasDePrenda;
+import com.modamod.render.relieve.MapaRelieve;
+import com.modamod.render.relieve.RelieveCuerpo;
+import com.modamod.render.relieve.RelieveRender;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.model.ModelPart;
 import net.minecraft.client.render.VertexConsumer;
@@ -130,22 +135,9 @@ public class ManiquiRenderer extends GeoBlockRenderer<ManiquiBlockEntity> {
      * que generar la gui es del maniquí no del player").
      */
     public void dibujarFigura(ManiquiBlockEntity be, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int luz) {
-        Identifier textura;
-        boolean slim;
-        String predefinida = be.predefinida();
-        if (predefinida != null) {
-            // Skins de Mojang (2026-10-04): cada una existe ancha y fina; se usa la que trae por defecto.
-            boolean fina = ManiquiBlockEntity.predefinidaEsFina(predefinida);
-            textura = Identifier.of("minecraft", "textures/entity/player/" + (fina ? "slim/" : "wide/") + predefinida + ".png");
-            slim = fina;
-        } else if (be.figuraSkin() && be.dueno() != null) {
-            SkinTextures skin = MinecraftClient.getInstance().getSkinProvider().getSkinTextures(be.dueno().gameProfile());
-            textura = skin.texture();
-            slim = skin.model() == SkinTextures.Model.SLIM;
-        } else {
-            textura = texturaManiqui();
-            slim = true;
-        }
+        SkinTextures skin = skinDeFigura(be);
+        Identifier textura = skin == null ? texturaManiqui() : skin.texture();
+        boolean slim = skin == null || skin.model() == SkinTextures.Model.SLIM;
         PlayerEntityModel<LivingEntity> cuerpo = slim ? cuerpoFino : cuerpoAncho;
         // Los modelos nacen como bebé (Model.child = true) y LivingEntityRenderer lo
         // corrige en cada cuadro; acá no hay entidad, así que la figura se dibujaba
@@ -158,7 +150,7 @@ public class ManiquiRenderer extends GeoBlockRenderer<ManiquiBlockEntity> {
         List<ItemStack> prendas = be.prendasPuestas();
         posar(cuerpo, be);
         // Emote de Emotecraft (2026-10-04): si el cliente tiene el mod y el emote, pisa la pose.
-        if (be.emote() != null) com.modamod.client.EmotecraftCompat.aplicar(be, be.emote(), cuerpo);
+        com.modamod.client.EmotecraftCompat.aplicar(be, be.emote(), cuerpo);
         // Twirl en loop con pausa (2026-10-19): una vuelta de DURACION ticks y PAUSA_TWIRL quieta; reloj propio para que
         // siga fluido tambien en la pantalla.
         double t = System.nanoTime() / 50_000_000.0;
@@ -181,8 +173,15 @@ public class ManiquiRenderer extends GeoBlockRenderer<ManiquiBlockEntity> {
             cuerpo.rightArm.yaw = MathHelper.lerp(e, cuerpo.rightArm.yaw, 0F);
             cuerpo.leftArm.yaw = MathHelper.lerp(e, cuerpo.leftArm.yaw, 0F);
         }
-        ajustarAlCalce(cuerpo, prendas, be.cinto(), slim);
-        capasDeSkin(cuerpo, be.figuraSkin(), prendas);
+        PerfilCuerpo perfil = perfilDeFigura(be);
+        List<Parte> cubiertas = Prendas.partesCubiertas(prendas);
+        boolean cuerpoEntero = be.figuraSkin() && perfil.siempre();
+        List<Parte> reconstruidas = !be.figuraSkin() ? List.of() : cuerpoEntero ? List.of(Parte.values()) : cubiertas;
+        Identifier reconstruccion = reconstruidas.isEmpty() ? null : CuerpoBaseTextures.deSkin(textura, perfil, slim);
+        Identifier pielReconstruida = reconstruccion == null ? textura : reconstruccion;
+        capasDeSkin(cuerpo, be.figuraSkin(), reconstruidas);
+        RelieveRender.fijarVolumen(perfil);
+        MapaRelieve mapaFigura = RelieveCuerpo.de(perfil, slim);
         // Busto de la figura (2026-10-02, "agregale la opcion de ponerle tetas"): quieto, sin rebote.
         com.modamod.render.relieve.BustoRender.Busto busto = be.busto() > 0
                 ? new com.modamod.render.relieve.BustoRender.Busto(
@@ -201,7 +200,13 @@ public class ManiquiRenderer extends GeoBlockRenderer<ManiquiBlockEntity> {
         try {
             dibujarCuerpoConRelieve(be, cuerpo, slim, matrices,
                     vertexConsumers.getBuffer(RenderLayer.getEntityCutoutNoCull(textura)), luz);
-            com.modamod.render.relieve.MapaRelieve mapaFigura = mapaDeLaFigura;
+            GarmentFeatureRenderer.dibujarCuerpoDeFigura(cuerpo, slim, prendas, reconstruidas, textura, pielReconstruida,
+                    cuerpoEntero, mapaFigura, be.calzado(), be.cinto(), matrices, vertexConsumers, luz);
+            VertexConsumer capaSkin = vertexConsumers.getBuffer(RenderLayer.getEntityCutoutNoCull(textura));
+            for (ModelPart capa : new ModelPart[]{cuerpo.jacket, cuerpo.leftSleeve, cuerpo.rightSleeve,
+                    cuerpo.leftPants, cuerpo.rightPants}) {
+                capa.render(matrices, capaSkin, luz, OverlayTexture.DEFAULT_UV);
+            }
             if (busto != null && cuerpo.body.visible) {
                 com.modamod.render.relieve.BustoRender.actual = busto;
                 try {
@@ -209,7 +214,8 @@ public class ManiquiRenderer extends GeoBlockRenderer<ManiquiBlockEntity> {
                     float inflado = prendas.isEmpty() ? (chaqueta ? 0.27f : 0f)
                             : Math.min(chaqueta ? 0.27f : 0f, GarmentFeatureRenderer.infladoBustoDe(prendas));
                     // Bajo una tela holgada el busto lo dibuja su manto (2026-10-02, "el hoodie es atravesado").
-                    GarmentFeatureRenderer.dibujarBustoDeSkin(textura, cuerpo.body, chaqueta, inflado,
+                    Identifier pielTorso = reconstruidas.contains(Parte.TORSO) ? pielReconstruida : textura;
+                    GarmentFeatureRenderer.dibujarBustoDeFigura(pielTorso, cuerpoEntero ? pielTorso : textura, cuerpo.body, chaqueta, inflado,
                             !GarmentFeatureRenderer.bustoTapadoPorManto(prendas), matrices, vertexConsumers, luz);
                 } finally {
                     com.modamod.render.relieve.BustoRender.actual = null;
@@ -248,53 +254,36 @@ public class ManiquiRenderer extends GeoBlockRenderer<ManiquiBlockEntity> {
         matrices.pop();
     }
 
-    /**
-     * La figura con el relieve del mod (2026-10-02, "no muestra toda la skin con
-     * los relieves 3dsl" → "el relieve del mod"): músculos, curvas y nalgas como
-     * en el jugador. Con la skin del dueño, su perfil de cuerpo si está
-     * conectado; si no (o con la figura de maniquí), el de por defecto. El busto
-     * es el del maniquí. La cabeza y la segunda capa de la skin, como siempre.
-     */
-    /**
-     * OJO: tiene que seguir siendo {@code void} con estos parametros: el mod CARAS le inyecta por nombre
-     * ({@code ModamodMannequinMixin}) y con otro retorno el juego no arranca (2026-10-20). El mapa de relieve queda en
-     * {@link #mapaDeLaFigura}.
-     */
+    /** CARAS inyecta aquí para ocultar la cabeza original. Hay que conservar la firma. */
     private static void dibujarCuerpoConRelieve(ManiquiBlockEntity be, PlayerEntityModel<LivingEntity> cuerpo, boolean slim,
                                                 MatrixStack matrices, VertexConsumer vc, int luz) {
         int ov = OverlayTexture.DEFAULT_UV;
-        com.modamod.body.PerfilCuerpo perfil = com.modamod.body.PerfilCuerpo.DEFECTO;
-        if (be.figuraSkin() && be.dueno() != null && be.dueno().id().isPresent()
-                && MinecraftClient.getInstance().world != null) {
-            var dueno = MinecraftClient.getInstance().world.getPlayerByUuid(be.dueno().id().get());
-            if (dueno != null) perfil = com.modamod.body.PerfilesDeCuerpo.de(dueno);
-        }
-        perfil = perfil.conBusto(be.busto(), Long.MAX_VALUE);
-        com.modamod.render.relieve.RelieveRender.fijarVolumen(perfil);
-        com.modamod.render.relieve.MapaRelieve mapa = com.modamod.render.relieve.RelieveCuerpo.de(perfil, slim);
         cuerpo.head.render(matrices, vc, luz, ov);
         cuerpo.hat.render(matrices, vc, luz, ov);
-        for (Parte parte : new Parte[]{Parte.TORSO, Parte.BRAZO_DER, Parte.BRAZO_IZQ, Parte.PIERNA_DER, Parte.PIERNA_IZQ}) {
-            ModelPart p = com.modamod.render.CuerpoGeometria.delJugador(cuerpo, parte);
-            if (!p.visible) continue;
-            // Plano debajo de la ropa, como el jugador (2026-11-11, "las rodillas de los maniquies salen agujereadas").
-            com.modamod.render.relieve.RelieveRender.Contexto ctx = new com.modamod.render.relieve.RelieveRender.Contexto(
-                    parte, GarmentFeatureRenderer.relieveBajoRopa(mapa, parte, be.prendasPuestas(), be.calzado()), null);
-            if (com.modamod.render.relieve.RelieveRender.aplica(ctx)) {
-                com.modamod.render.relieve.RelieveRender.dibujar(p, ctx, 1f, matrices, vc, luz, ov);
-            } else {
-                p.render(matrices, vc, luz, ov);
-            }
-        }
-        for (ModelPart capa : new ModelPart[]{cuerpo.jacket, cuerpo.leftSleeve, cuerpo.rightSleeve,
-                cuerpo.leftPants, cuerpo.rightPants}) {
-            capa.render(matrices, vc, luz, ov);
-        }
-        mapaDeLaFigura = mapa;
     }
 
-    /** El mapa de relieve con el que se dibujo el cuerpo de la figura (para pasarlo a la tela). */
-    private static com.modamod.render.relieve.MapaRelieve mapaDeLaFigura;
+    private static PerfilCuerpo perfilDeFigura(ManiquiBlockEntity be) {
+        PerfilCuerpo perfil = PerfilCuerpo.DEFECTO;
+        if (be.figuraSkin() && be.predefinida() == null && be.dueno() != null && be.dueno().id().isPresent()
+                && MinecraftClient.getInstance().world != null) {
+            var dueno = MinecraftClient.getInstance().world.getPlayerByUuid(be.dueno().id().get());
+            if (dueno != null) perfil = PerfilesDeCuerpo.de(dueno);
+        }
+        if (be.tonoPiel() >= 0) perfil = perfil.conTono(0xFF000000 | be.tonoPiel());
+        return perfil.conBusto(be.busto(), Long.MAX_VALUE);
+    }
+
+    @org.jetbrains.annotations.Nullable
+    public static SkinTextures skinDeFigura(ManiquiBlockEntity be) {
+        String nombre = be.predefinida();
+        if (nombre != null) {
+            boolean fina = ManiquiBlockEntity.predefinidaEsFina(nombre);
+            Identifier textura = Identifier.ofVanilla("textures/entity/player/" + (fina ? "slim/" : "wide/") + nombre + ".png");
+            return new SkinTextures(textura, null, null, null, fina ? SkinTextures.Model.SLIM : SkinTextures.Model.WIDE, true);
+        }
+        return be.figuraSkin() && be.dueno() != null
+                ? MinecraftClient.getInstance().getSkinProvider().getSkinTextures(be.dueno().gameProfile()) : null;
+    }
 
     // ── pose ───────────────────────────────────────────────────────────────
     /** Un ítem en la mano, con la misma ubicación que {@code HeldItemFeatureRenderer} le da al de un jugador. */
@@ -316,6 +305,10 @@ public class ManiquiRenderer extends GeoBlockRenderer<ManiquiBlockEntity> {
     }
 
     private static void posar(PlayerEntityModel<LivingEntity> m, ManiquiBlockEntity be) {
+        // El emote también puede desplazar los pivotes. La pose se arma desde el modelo de reposo cada vez.
+        for (ModelPart parte : new ModelPart[]{m.head, m.body, m.rightArm, m.leftArm, m.rightLeg, m.leftLeg}) {
+            parte.resetTransform();
+        }
         float r = MathHelper.RADIANS_PER_DEGREE;
         m.head.pitch = be.angulo(0) * r;
         m.head.yaw = be.angulo(1) * r;
@@ -342,48 +335,12 @@ public class ManiquiRenderer extends GeoBlockRenderer<ManiquiBlockEntity> {
     }
 
     /**
-     * La figura no tiene el cuerpo segmentado del jugador
-     * ({@code GarmentFeatureRenderer#segmentosCuerpo}): con Pegado o
-     * Ajustado la tela quedaría por dentro de la figura. En esas partes se
-     * achica la figura (x/z) hasta quedar apenas por dentro de la tela más
-     * ajustada — en toda la parte, no solo donde hay tela.
-     */
-    private static void ajustarAlCalce(PlayerEntityModel<LivingEntity> m, List<ItemStack> prendas, ItemStack cinto, boolean slim) {
-        for (Parte parte : Parte.values()) {
-            if (parte == Parte.CABEZA) continue;
-            ModelPart p = com.modamod.render.CuerpoGeometria.delJugador(m, parte);
-            p.xScale = p.yScale = p.zScale = 1f;
-        }
-        for (ItemStack stack : prendas) {
-            for (Pieza pieza : PiezasDePrenda.de(stack, null)) {
-                if (pieza.parte() == Parte.CABEZA || pieza.dilatacion() >= 0.05f) continue;
-                ModelPart p = com.modamod.render.CuerpoGeometria.delJugador(m, pieza.parte());
-                float margen = pieza.dilatacion() - 0.03f;
-                boolean brazo = pieza.parte() == Parte.BRAZO_DER || pieza.parte() == Parte.BRAZO_IZQ;
-                float ancho = pieza.parte() == Parte.TORSO ? 8f : brazo && slim ? 3f : 4f;
-                p.xScale = Math.min(p.xScale, (ancho + 2 * margen) / ancho);
-                p.zScale = Math.min(p.zScale, (4f + 2 * margen) / 4f);
-            }
-        }
-        // El cinto Ajustado va por dentro de la superficie (2026-11-08): no está en la lista de ropa y la figura lo tapaba.
-        if (!cinto.isEmpty() && com.modamod.item.BandaItem.zona(cinto) == com.modamod.item.BandaZona.CINTURA) {
-            com.modamod.item.Calce c = com.modamod.prenda.Corte.get(cinto, com.modamod.prenda.Ejes.BANDA_CALCE);
-            float margen = (c == null ? com.modamod.item.Calce.OVERSIZE : c).dilatacion - 0.03f;
-            if (margen < 0f) {
-                m.body.xScale = Math.min(m.body.xScale, (8f + 2 * margen) / 8f);
-                m.body.zScale = Math.min(m.body.zScale, (4f + 2 * margen) / 4f);
-            }
-        }
-    }
-
-    /**
      * Segunda capa de la skin: con la figura de maniquí no hay (la textura es
      * lisa); con skin, el sombrero siempre y el resto solo donde no hay ropa
      * del mod (si no, asoma a través de la tela). Copia la pose como hace
      * {@code PlayerEntityModel#setAngles}.
      */
-    private static void capasDeSkin(PlayerEntityModel<LivingEntity> m, boolean skin, List<ItemStack> prendas) {
-        List<Parte> cubiertas = skin ? com.modamod.prenda.Prendas.partesCubiertas(prendas) : List.of();
+    private static void capasDeSkin(PlayerEntityModel<LivingEntity> m, boolean skin, List<Parte> cubiertas) {
         m.hat.visible = skin;
         m.jacket.visible = skin && !cubiertas.contains(Parte.TORSO);
         m.rightSleeve.visible = skin && !cubiertas.contains(Parte.BRAZO_DER);

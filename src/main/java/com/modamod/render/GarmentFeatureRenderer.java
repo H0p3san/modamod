@@ -4,6 +4,8 @@ import com.modamod.body.PerfilCuerpo;
 import com.modamod.body.PerfilesDeCuerpo;
 import com.modamod.prenda.Capa;
 import com.modamod.prenda.Parte;
+import com.modamod.render.relieve.MapaRelieve;
+import com.modamod.render.relieve.RelieveRender;
 import dev.emi.trinkets.api.TrinketsApi;
 import net.minecraft.client.model.ModelPart;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
@@ -102,7 +104,7 @@ public class GarmentFeatureRenderer<T extends LivingEntity, M extends EntityMode
      * pierna (con su planta aparte) y peleaba los planos con la piel. Solo lo llevan las medias con volumen (Normal, Suelto, Oversize),
      * ninguna si el calzado abierto dibuja el pie, y ninguna si la media no llega al pie.
      */
-    private static boolean conPuntaDeMedia(Pieza p, Parte parte) {
+    private static boolean conPuntaDeMedia(Pieza p, @Nullable ItemStack calzado) {
         // Con calzado el pie lo tapa o lo dibuja él (2026-11-11: la punta de la media Suelta salía por delante de la bota).
         if (calzado != null) return false;
         // Rediseño ("el cubo de pie se empieza a pintar antes de que el largo llegue hasta el cubo"): la punta es del pie, así
@@ -507,7 +509,7 @@ public class GarmentFeatureRenderer<T extends LivingEntity, M extends EntityMode
                 List<CuerpoGeometria.SegmentoCuerpo> segmentos = segmentosCuerpo(parte, piezas);
                 if (conVolumen != null) {
                     dibujarModelPart(CuerpoGeometria.cuerpoConVolumenDePierna(parte, conVolumen.dilatacion(),
-                                    conVolumen.filaDesde(), conVolumen.filaHasta(), conPuntaDeMedia(conVolumen, parte)),
+                                    conVolumen.filaDesde(), conVolumen.filaHasta(), conPuntaDeMedia(conVolumen, calzado)),
                             CuerpoGeometria.Superficie.CUERPO, cuerpo, delJugador, matrices, vertexConsumers, luz);
                 } else if (parte == Parte.TORSO) {
                     dibujarCuerpoTorso(entidad, slim, cuerpo, segmentos, torsoDelCinto, delJugador, matrices, vertexConsumers, luz);
@@ -1577,14 +1579,14 @@ public class GarmentFeatureRenderer<T extends LivingEntity, M extends EntityMode
                 // pantorrilla es la base de la malla.
                 ModelPart fruncida = pieza.fruncido() || pieza.fruncidoSup()
                         ? CuerpoGeometria.telaFruncidaVolumen(parte, base, desde, hasta, pieza.fruncido(), pieza.fruncidoSup(),
-                                conPuntaDeMedia(pieza, parte)) : null;
+                                conPuntaDeMedia(pieza, calzado)) : null;
                 float[] dilMedia = filasDeMedia(pieza, base, desde, hasta).clone();
                 // Dentro de la caña la media no es más gruesa que la bota (2026-11-11, la Oversize asomaba alrededor).
                 for (int f = Math.max(0, 12 - canaPie); canaPie > 0 && f < dilMedia.length; f++) {
                     dilMedia[f] = Math.min(dilMedia[f], com.modamod.render.BorcegosRenderer.T - 0.15F);
                 }
                 dibujarModelPart(fruncida != null ? fruncida
-                                : CuerpoGeometria.telaConVolumenDePierna(parte, dilMedia, conPuntaDeMedia(pieza, parte), desde, hasta),
+                                : CuerpoGeometria.telaConVolumenDePierna(parte, dilMedia, conPuntaDeMedia(pieza, calzado), desde, hasta),
                         CuerpoGeometria.Superficie.TELA, pieza.textura(), delModelo, matrices, vertexConsumers, luz);
                 // Sin anillos entre filas (2026-11-05, "caída lisa"): la malla continua de telaConVolumenDePierna ya las une.
                 for (int f = desde; f < hasta; f++) exterior[f] = Math.max(exterior[f], base);
@@ -2122,12 +2124,19 @@ public class GarmentFeatureRenderer<T extends LivingEntity, M extends EntityMode
     public static void dibujarBustoDeSkin(Identifier skin, ModelPart torso, boolean chaqueta, float inflado,
                                           boolean conBusto, MatrixStack matrices,
                                           VertexConsumerProvider vertexConsumers, int luz) {
+        dibujarBustoDeFigura(skin, skin, torso, chaqueta, inflado, conBusto, matrices, vertexConsumers, luz);
+    }
+
+    /** El busto usa el cuerpo reconstruido y la cola conserva la textura que tiene la cadera. */
+    public static void dibujarBustoDeFigura(Identifier pielBusto, Identifier pielCadera, ModelPart torso,
+                                            boolean chaqueta, float inflado, boolean conBusto, MatrixStack matrices,
+                                            VertexConsumerProvider vertexConsumers, int luz) {
         if (conBusto) {
-            dibujarBusto(skin, torso, inflado, 0f, 20f, true, matrices, vertexConsumers, luz);
-            if (chaqueta) dibujarBusto(skin, torso, 0.5f, 0f, 36f, matrices, vertexConsumers, luz);
+            dibujarBusto(pielBusto, torso, inflado, 0f, 20f, true, matrices, vertexConsumers, luz);
+            if (chaqueta) dibujarBusto(pielBusto, torso, 0.5f, 0f, 36f, matrices, vertexConsumers, luz);
         }
-        dibujarCola(skin, torso, inflado, 0f, 20f, true, matrices, vertexConsumers, luz);
-        if (chaqueta) dibujarCola(skin, torso, 0.5f, 0f, 36f, false, matrices, vertexConsumers, luz);
+        dibujarCola(pielCadera, torso, inflado, 0f, 20f, true, matrices, vertexConsumers, luz);
+        if (chaqueta) dibujarCola(pielCadera, torso, 0.5f, 0f, 36f, false, matrices, vertexConsumers, luz);
     }
 
     /** Las dos cúpulas del busto de una tela con {@code textura}, en el marco del torso. */
@@ -2207,6 +2216,13 @@ public class GarmentFeatureRenderer<T extends LivingEntity, M extends EntityMode
         boolean cuerpoEntero = perfilOverride != null || perfilDe(entidad).siempre();
         Identifier pielReal = entidad instanceof AbstractClientPlayerEntity jugador && !cuerpoEntero
                 ? jugador.getSkinTextures().texture() : null;
+        dibujarCuerpoTorso(slim, cuerpoReconstruido, pielReal, segmentos, todoPiel, delJugador, matrices, vertexConsumers, luz);
+    }
+
+    private static void dibujarCuerpoTorso(boolean slim, Identifier cuerpoReconstruido, @Nullable Identifier pielReal,
+                                            @Nullable List<CuerpoGeometria.SegmentoCuerpo> segmentos, boolean todoPiel,
+                                            ModelPart delJugador, MatrixStack matrices,
+                                            VertexConsumerProvider vertexConsumers, int luz) {
         if (pielReal == null) {
             ModelPart nuestra = segmentos == null
                     ? CuerpoGeometria.parte(CuerpoGeometria.Superficie.CUERPO, Parte.TORSO, slim)
@@ -2273,14 +2289,58 @@ public class GarmentFeatureRenderer<T extends LivingEntity, M extends EntityMode
                         com.modamod.render.relieve.MascaraOpaca.clave(arriba.textura(), m.slim), opaco);
     }
 
-    /** El relieve del cuerpo de una figura (el maniquí) debajo de {@code prendas} y de su {@code calzado}: la misma regla que para el jugador. */
-    public static com.modamod.render.relieve.MapaRelieve relieveBajoRopa(com.modamod.render.relieve.MapaRelieve mapaCuerpo,
-                                                                          Parte parte, List<ItemStack> prendas, @Nullable ItemStack calzado) {
-        com.modamod.render.relieve.MapaRelieve m = mapaCuerpo;
-        for (ItemStack stack : prendas) {
-            for (Pieza p : PiezasDePrenda.de(stack, null)) if (p.parte() == parte) m = bajo(m, parte, p);
+    /** La figura sin entidad usa el mismo cuerpo segmentado y perfil de medias que un jugador vestido. */
+    public static void dibujarCuerpoDeFigura(BipedEntityModel<?> modelo, boolean slim, List<ItemStack> prendas,
+                                            List<Parte> reconstruidas, Identifier piel, Identifier reconstruccion,
+                                            boolean cuerpoEntero, MapaRelieve mapa, ItemStack calzado, ItemStack cinto,
+                                            MatrixStack matrices, VertexConsumerProvider buffers, int luz) {
+        Map<Parte, List<Pieza>> porParte = new EnumMap<>(Parte.class);
+        agrupar(prendas, null, porParte, new java.util.IdentityHashMap<>(), new java.util.IdentityHashMap<>());
+        float[] compresion = BandaRenderer.compresionDeCinto(cinto);
+        var relieveAnterior = RelieveRender.actual;
+        try {
+            for (Parte parte : Parte.values()) {
+                if (parte == Parte.CABEZA) continue;
+                ModelPart ancla = CuerpoGeometria.delJugador(modelo, parte);
+                if (!ancla.visible) continue;
+                List<Pieza> piezas = porParte.getOrDefault(parte, List.of());
+                MapaRelieve relieve = mapa;
+                for (Pieza pieza : piezas) relieve = bajo(relieve, parte, pieza);
+                RelieveRender.actual = new RelieveRender.Contexto(parte, bajoLaCana(relieve, parte, calzado), null);
+
+                boolean reconstruir = reconstruidas.contains(parte);
+                boolean torsoConCinto = parte == Parte.TORSO && compresion != null;
+                if (!reconstruir && piezas.isEmpty() && !torsoConCinto) {
+                    VertexConsumer vc = buffers.getBuffer(RenderLayer.getEntityCutoutNoCull(piel));
+                    if (RelieveRender.aplica(RelieveRender.actual)) {
+                        RelieveRender.dibujar(ancla, RelieveRender.actual, 1f, matrices, vc, luz, OverlayTexture.DEFAULT_UV);
+                    } else {
+                        ancla.render(matrices, vc, luz, OverlayTexture.DEFAULT_UV);
+                    }
+                    continue;
+                }
+
+                Identifier textura = reconstruir ? reconstruccion : piel;
+                Pieza exterior = piezas.isEmpty() ? null : piezas.getLast();
+                if ((parte == Parte.PIERNA_DER || parte == Parte.PIERNA_IZQ) && exterior != null && exterior.volumenPierna()) {
+                    ModelPart pierna = CuerpoGeometria.cuerpoConVolumenDePierna(parte, exterior.dilatacion(),
+                            exterior.filaDesde(), exterior.filaHasta(), conPuntaDeMedia(exterior, calzado.isEmpty() ? null : calzado), true);
+                    dibujarModelPart(pierna, CuerpoGeometria.Superficie.CUERPO, textura, ancla, matrices, buffers, luz);
+                    continue;
+                }
+                List<CuerpoGeometria.SegmentoCuerpo> segmentos = segmentosCuerpo(parte, piezas, compresion);
+                if (parte == Parte.TORSO) {
+                    dibujarCuerpoTorso(slim, textura, cuerpoEntero || textura.equals(piel) ? null : piel, segmentos,
+                            false, ancla, matrices, buffers, luz);
+                } else {
+                    ModelPart cuerpo = segmentos == null ? CuerpoGeometria.parte(CuerpoGeometria.Superficie.CUERPO, parte, slim)
+                            : CuerpoGeometria.cuerpoSegmentado(parte, slim, segmentos);
+                    dibujarModelPart(cuerpo, CuerpoGeometria.Superficie.CUERPO, textura, ancla, matrices, buffers, luz);
+                }
+            }
+        } finally {
+            RelieveRender.actual = relieveAnterior;
         }
-        return bajoLaCana(m, parte, calzado);
     }
 
     /** Recorta una lista de tramos contiguos [0,12) a la ventana [desde,hasta), partiendo el que cruce el borde. */
@@ -2352,6 +2412,11 @@ public class GarmentFeatureRenderer<T extends LivingEntity, M extends EntityMode
     }
 
     private static List<CuerpoGeometria.SegmentoCuerpo> segmentosCuerpo(Parte parte, @Nullable List<Pieza> piezas) {
+        return segmentosCuerpo(parte, piezas, cintoCompresion);
+    }
+
+    private static List<CuerpoGeometria.SegmentoCuerpo> segmentosCuerpo(Parte parte, @Nullable List<Pieza> piezas,
+                                                                       @Nullable float[] cintoCompresion) {
         float base = CuerpoGeometria.Superficie.CUERPO.dilatacion;
         float[] porFila = new float[12];
         java.util.Arrays.fill(porFila, base);

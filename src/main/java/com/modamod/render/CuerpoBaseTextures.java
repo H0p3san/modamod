@@ -69,6 +69,8 @@ public final class CuerpoBaseTextures {
     private static final float ABAJO = 0.15f;
 
     private static final com.modamod.render.CacheDeTexturas CACHE = new com.modamod.render.CacheDeTexturas("cuerpo", 64);
+    private record SkinFigura(Identifier textura, boolean slim) {}
+    private static final Map<SkinFigura, Integer> TONOS_FIGURA = new HashMap<>();
 
     private CuerpoBaseTextures() {}
 
@@ -80,7 +82,26 @@ public final class CuerpoBaseTextures {
      */
     @Nullable
     public static Identifier de(LivingEntity entidad, PerfilCuerpo perfil, boolean slim) {
-        Integer tono = tonoDe(entidad, perfil);
+        return deTono(tonoDe(entidad, perfil), perfil, slim);
+    }
+
+    /** El mismo cuerpo base, a partir de la skin de una figura sin entidad de jugador. */
+    @Nullable
+    public static Identifier deSkin(Identifier piel, PerfilCuerpo perfil, boolean slim) {
+        if (!perfil.tonoDerivado()) return deTono(perfil.tono(), perfil, slim);
+        SkinFigura clave = new SkinFigura(piel, slim);
+        Integer tono = TONOS_FIGURA.get(clave);
+        if (tono != null) return deTono(tono, perfil, slim);
+        NativeImage img = SkinTextureAccess.tryGetImage(piel);
+        if (img == null) return null;
+        tono = abgrARgb(SkinToneSampler.sampleFigureSkinTone(img, slim ? SkinTextures.Model.SLIM : SkinTextures.Model.WIDE));
+        if (TONOS_FIGURA.size() >= 256) TONOS_FIGURA.clear();
+        TONOS_FIGURA.put(clave, tono);
+        return deTono(tono, perfil, slim);
+    }
+
+    @Nullable
+    private static Identifier deTono(@Nullable Integer tono, PerfilCuerpo perfil, boolean slim) {
         if (tono == null) return null;
 
         String clave = perfil.clave() + "|" + Integer.toHexString(tono) + "|" + slim;
@@ -173,9 +194,14 @@ public final class CuerpoBaseTextures {
             return abgrARgb(SkinToneSampler.fallbackTone());
         }
         SkinTextures skin = jugador.getSkinTextures();
-        NativeImage img = SkinTextureAccess.tryGetImage(skin);
+        return tonoDeLaSkin(skin.texture(), skin.model());
+    }
+
+    @Nullable
+    private static Integer tonoDeLaSkin(Identifier piel, SkinTextures.Model modelo) {
+        NativeImage img = SkinTextureAccess.tryGetImage(piel);
         if (img == null) return null;
-        return abgrARgb(SkinToneSampler.sampleSkinTone(img, skin.model()));
+        return abgrARgb(SkinToneSampler.sampleSkinTone(img, modelo));
     }
 
     private static NativeImage componer(PerfilCuerpo perfil, int tonoRgb, boolean slim) {

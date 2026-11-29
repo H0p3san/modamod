@@ -1,16 +1,27 @@
 package com.modamod.client;
 
 import com.modamod.maniqui.ManiquiBlockEntity;
+import com.modamod.maniqui.ManiquiRenderer;
 import com.modamod.maniqui.ManiquiScreenHandler;
+import com.modamod.maniqui.ElegirEmoteManiquiPayload;
+import com.modamod.maniqui.TonoManiquiPayload;
+import com.modamod.render.SkinTextureAccess;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.client.gui.tooltip.Tooltip;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
 
 /**
  * Maniquí (2026-09-30): la grilla de 16 slots en el mismo lugar que el
@@ -28,6 +39,8 @@ public class ManiquiScreen extends HandledScreen<ManiquiScreenHandler> {
     private static final int PREVIEW_X1_LOCAL = 8, PREVIEW_Y1_LOCAL = 18, PREVIEW_X2_LOCAL = 160, PREVIEW_Y2_LOCAL = 296;
     /** Columna derecha: sliders de la pose, skin, emote y botones. */
     private static final int X_DER = 398, ANCHO_DER = 154;
+    private static final int X_EMOTES = 173, Y_EMOTES = 150, ANCHO_EMOTES = 214, ALTO_EMOTES = 153;
+    private static final int FILAS_EMOTES = 7, TAMANO_PIXEL_ROSTRO = 16;
     private float anguloVista = 0f;
     private PanelDeRopa panel;
     private ButtonWidget btnVista;
@@ -74,11 +87,15 @@ public class ManiquiScreen extends HandledScreen<ManiquiScreenHandler> {
             }
         });
         this.addDrawableChild(btnSkin);
-        // Emote de Emotecraft (2026-10-04): solo si el mod está instalado.
         if (EmotecraftCompat.disponible()) {
-            btnEmote = new EstiloPergamino.BotonPergamino(dx, this.y + 168, ANCHO_DER, 14, Text.literal(""), b -> siguienteEmote());
+            btnEmote = new EstiloPergamino.BotonPergamino(dx, this.y + 168, mitad, 14,
+                    Text.translatable("modamod.maniqui.emote.buscar"), b -> mostrarEmotes(!buscandoEmote));
             this.addDrawableChild(btnEmote);
+            iniciarBuscador();
         }
+        btnDetenerEmote = new EstiloPergamino.BotonPergamino(dx + mitad + 4, this.y + 168, mitad, 14,
+                Text.translatable("modamod.maniqui.emote.pose"), b -> elegirEmote(null));
+        this.addDrawableChild(btnDetenerEmote);
         int by = this.y + 190;
         btnGirar = par(dx, by, mitad, ManiquiBlockEntity.BTN_GIRAR);
         btnIntercambiar = new EstiloPergamino.BotonPergamino(dx + mitad + 4, by, mitad, 16, Text.translatable("modamod.maniqui.intercambiar"), b -> clickBoton(ManiquiBlockEntity.BTN_INTERCAMBIAR));
@@ -91,6 +108,13 @@ public class ManiquiScreen extends HandledScreen<ManiquiScreenHandler> {
         btnFrente = par(dx, by + 72, mitad, ManiquiBlockEntity.BTN_FRENTE);
         btnCapucha = par(dx + mitad + 4, by + 72, mitad, ManiquiBlockEntity.BTN_CAPUCHA);
         btnTwirl = par(dx, by + 90, ANCHO_DER, ManiquiBlockEntity.BTN_TWIRL);
+        btnTono = new EstiloPergamino.BotonPergamino(dx, by + 108, mitad, 16, Text.empty(),
+                b -> eligiendoTono = !eligiendoTono);
+        addDrawableChild(btnTono);
+        btnTonoAuto = new EstiloPergamino.BotonPergamino(dx + mitad + 4, by + 108, mitad, 16,
+                Text.translatable("modamod.maniqui.tono.auto"), b -> enviarTono(-1));
+        addDrawableChild(btnTonoAuto);
+        if (buscandoEmote) actualizarEmotes();
     }
 
     private ButtonWidget par(int bx, int by, int ancho, int id) {
@@ -99,25 +123,99 @@ public class ManiquiScreen extends HandledScreen<ManiquiScreenHandler> {
         return b;
     }
 
-    private ButtonWidget btnEmote;
+    private ButtonWidget btnEmote, btnDetenerEmote, btnTono, btnTonoAuto;
     private ButtonWidget btnFrente, btnCapucha, btnTwirl;
+    private record Emote(UUID id, String nombre) {}
+    private final ButtonWidget[] filasEmote = new ButtonWidget[FILAS_EMOTES];
+    private final ButtonWidget[] paginasEmote = new ButtonWidget[2];
+    private TextFieldWidget campoEmote;
+    private List<Emote> emotes = List.of(), resultadosEmote = List.of();
+    private int desdeEmote;
+    private boolean buscandoEmote, eligiendoTono;
 
-    /** Pasa por ninguno → cada emote cargado → ninguno. */
-    private void siguienteEmote() {
-        var lista = EmotecraftCompat.lista();
-        java.util.UUID actual = handler.be.emote();
-        int i = actual == null ? -1 : lista.indexOf(actual);
-        String siguiente = i + 1 < lista.size() ? lista.get(i + 1).toString() : "";
-        net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
-                new com.modamod.maniqui.ElegirEmoteManiquiPayload(handler.be.getPos(), siguiente));
+    private void iniciarBuscador() {
+        int bx = this.x + X_EMOTES, by = this.y + Y_EMOTES;
+        campoEmote = new TextFieldWidget(textRenderer, bx + 4, by + 4, ANCHO_EMOTES - 8, 16,
+                Text.translatable("modamod.maniqui.emote.campo"));
+        campoEmote.setPlaceholder(Text.translatable("modamod.maniqui.emote.campo"));
+        campoEmote.setMaxLength(100);
+        campoEmote.setChangedListener(s -> filtrarEmotes());
+        addDrawableChild(campoEmote);
+        for (int i = 0; i < FILAS_EMOTES; i++) {
+            int fila = i;
+            filasEmote[i] = addDrawableChild(new EstiloPergamino.BotonPergamino(bx + 4, by + 23 + i * 16,
+                    ANCHO_EMOTES - 8, 15, Text.empty(), b -> elegirEmote(resultadosEmote.get(desdeEmote + fila).id())));
+        }
+        for (int i = 0; i < 2; i++) {
+            int delta = i == 0 ? -FILAS_EMOTES : FILAS_EMOTES;
+            paginasEmote[i] = addDrawableChild(new EstiloPergamino.BotonPergamino(bx + 4 + i * (ANCHO_EMOTES - 25),
+                    by + 136, 17, 14, Text.literal(i == 0 ? "‹" : "›"), b -> desplazarEmotes(delta)));
+        }
+        actualizarEmotes();
+    }
+
+    private void mostrarEmotes(boolean mostrar) {
+        buscandoEmote = mostrar;
+        if (mostrar) {
+            emotes = EmotecraftCompat.lista().stream().map(id -> new Emote(id, EmotecraftCompat.nombre(id))).toList();
+            campoEmote.setText("");
+            filtrarEmotes();
+            setFocused(campoEmote);
+        } else if (getFocused() == campoEmote) {
+            setFocused(null);
+        }
+        if (campoEmote != null) actualizarEmotes();
+    }
+
+    private void filtrarEmotes() {
+        String consulta = campoEmote.getText().strip().toLowerCase(Locale.ROOT);
+        resultadosEmote = emotes.stream().filter(e -> e.nombre().toLowerCase(Locale.ROOT).contains(consulta)).toList();
+        desdeEmote = 0;
+        actualizarEmotes();
+    }
+
+    private void desplazarEmotes(int delta) {
+        desdeEmote = net.minecraft.util.math.MathHelper.clamp(desdeEmote + delta, 0, Math.max(0, resultadosEmote.size() - FILAS_EMOTES));
+        actualizarEmotes();
+    }
+
+    private void actualizarEmotes() {
+        campoEmote.visible = buscandoEmote;
+        for (int i = 0; i < FILAS_EMOTES; i++) {
+            int pos = desdeEmote + i;
+            ButtonWidget b = filasEmote[i];
+            b.active = b.visible = buscandoEmote && pos < resultadosEmote.size();
+            if (b.visible) {
+                String nombre = resultadosEmote.get(pos).nombre();
+                b.setMessage(Text.literal(textRenderer.trimToWidth(nombre, ANCHO_EMOTES - 18)));
+                b.setTooltip(Tooltip.of(Text.literal(nombre)));
+            }
+        }
+        paginasEmote[0].visible = paginasEmote[1].visible = buscandoEmote;
+        paginasEmote[0].active = desdeEmote > 0;
+        paginasEmote[1].active = desdeEmote + FILAS_EMOTES < resultadosEmote.size();
+    }
+
+    private void elegirEmote(UUID id) {
+        if (!handler.puedeTocar() || !ClientPlayNetworking.canSend(ElegirEmoteManiquiPayload.ID)) return;
+        ClientPlayNetworking.send(new ElegirEmoteManiquiPayload(handler.be.getPos(), id == null ? "" : id.toString()));
+        mostrarEmotes(false);
     }
 
     private net.minecraft.client.gui.widget.TextFieldWidget campoSkin;
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        // Con el cursor en el nombre del jugador, las teclas son del texto (la E no cierra la pantalla; 2026-10-08).
-        if (campoSkin != null && campoSkin.visible && (campoSkin.keyPressed(keyCode, scanCode, modifiers) || campoSkin.isActive())) return true;
+        if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && (eligiendoTono || buscandoEmote)) {
+            eligiendoTono = false;
+            mostrarEmotes(false);
+            return true;
+        }
+        if (getFocused() instanceof TextFieldWidget campo && campo.isFocused()
+                && keyCode != org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && keyCode != org.lwjgl.glfw.GLFW.GLFW_KEY_TAB) {
+            campo.keyPressed(keyCode, scanCode, modifiers);
+            return true;
+        }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
     private ButtonWidget btnSkin;
@@ -133,8 +231,79 @@ public class ManiquiScreen extends HandledScreen<ManiquiScreenHandler> {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0 && eligiendoTono) {
+            int px = pixelRostro(mouseX, mouseY);
+            if (px >= 0) {
+                var rostro = SkinTextureAccess.tryGetImage(ManiquiRenderer.skinDeFigura(handler.be));
+                if (rostro != null) {
+                    int color = colorRostro(rostro, px % 8, px / 8);
+                    if ((color >>> 24) >= 128) {
+                        int rgb = ((color & 255) << 16) | (color & 0xFF00) | ((color >>> 16) & 255);
+                        enviarTono(rgb);
+                    }
+                }
+                return true;
+            }
+        }
         if (button == 0) arrastrando = true;
-        return super.mouseClicked(mouseX, mouseY, button);
+        boolean buscaba = buscandoEmote;
+        boolean clic = super.mouseClicked(mouseX, mouseY, button);
+        if (!buscaba && buscandoEmote) setFocused(campoEmote);
+        return clic;
+    }
+
+    @Override
+    public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
+        if (buscandoEmote && mx >= x + X_EMOTES && mx < x + X_EMOTES + ANCHO_EMOTES
+                && my >= y + Y_EMOTES && my < y + Y_EMOTES + ALTO_EMOTES && vertical != 0) {
+            desplazarEmotes(vertical > 0 ? -1 : 1);
+            return true;
+        }
+        return super.mouseScrolled(mx, my, horizontal, vertical);
+    }
+
+    private void enviarTono(int tono) {
+        if (!handler.puedeTocar() || !handler.be.figuraSkin() || !ClientPlayNetworking.canSend(TonoManiquiPayload.ID)) return;
+        ClientPlayNetworking.send(new TonoManiquiPayload(handler.be.getPos(), handler.be.figura(), tono));
+        eligiendoTono = false;
+    }
+
+    private int rostroX() { return x + (PREVIEW_X1_LOCAL + PREVIEW_X2_LOCAL) / 2 - 4 * TAMANO_PIXEL_ROSTRO; }
+    private int rostroY() { return y + 82; }
+
+    private int pixelRostro(double mx, double my) {
+        double dx = mx - rostroX(), dy = my - rostroY();
+        int lado = 8 * TAMANO_PIXEL_ROSTRO;
+        if (dx < 0 || dx >= lado || dy < 0 || dy >= lado) return -1;
+        return (int) dy / TAMANO_PIXEL_ROSTRO * 8 + (int) dx / TAMANO_PIXEL_ROSTRO;
+    }
+
+    private static int colorRostro(net.minecraft.client.texture.NativeImage imagen, int x, int y) {
+        int capa = imagen.getColor(40 + x, 8 + y);
+        return capa >>> 24 >= 128 ? capa : imagen.getColor(8 + x, 8 + y);
+    }
+
+    private void dibujarRostro(DrawContext c, int mx, int my) {
+        var rostro = SkinTextureAccess.tryGetImage(ManiquiRenderer.skinDeFigura(handler.be));
+        int cx = rostroX() + 4 * TAMANO_PIXEL_ROSTRO;
+        if (rostro == null) {
+            c.drawCenteredTextWithShadow(textRenderer, Text.translatable("modamod.maniqui.tono.cargando"), cx, rostroY(), -1);
+            return;
+        }
+        c.drawCenteredTextWithShadow(textRenderer, Text.translatable("modamod.maniqui.tono.instruccion"), cx, rostroY() - 17, -1);
+        for (int py = 0; py < 8; py++) {
+            for (int px = 0; px < 8; px++) {
+                int color = colorRostro(rostro, px, py);
+                int argb = (color & 0xFF00FF00) | ((color & 255) << 16) | ((color >>> 16) & 255);
+                int bx = rostroX() + px * TAMANO_PIXEL_ROSTRO, by = rostroY() + py * TAMANO_PIXEL_ROSTRO;
+                c.fill(bx, by, bx + TAMANO_PIXEL_ROSTRO, by + TAMANO_PIXEL_ROSTRO, argb);
+            }
+        }
+        int pixel = pixelRostro(mx, my);
+        if (pixel >= 0) {
+            c.drawBorder(rostroX() + pixel % 8 * TAMANO_PIXEL_ROSTRO, rostroY() + pixel / 8 * TAMANO_PIXEL_ROSTRO,
+                    TAMANO_PIXEL_ROSTRO, TAMANO_PIXEL_ROSTRO, -1);
+        }
     }
 
     @Override
@@ -242,12 +411,22 @@ public class ManiquiScreen extends HandledScreen<ManiquiScreenHandler> {
         }
         for (SliderPose sl : sliders) sl.active = toca;
         campoSkin.setEditable(toca);
+        boolean cambiaTono = toca && handler.be.figuraSkin() && ClientPlayNetworking.canSend(TonoManiquiPayload.ID);
+        btnTono.visible = btnTonoAuto.visible = handler.be.figuraSkin();
+        btnTono.active = cambiaTono;
+        btnTonoAuto.active = cambiaTono && handler.be.tonoPiel() >= 0;
+        btnTono.setMessage(Text.translatable(eligiendoTono ? "modamod.maniqui.tono.cancelar" : "modamod.maniqui.tono.elegir"));
+        if (!cambiaTono) eligiendoTono = false;
+        boolean cambiaEmote = toca && ClientPlayNetworking.canSend(ElegirEmoteManiquiPayload.ID);
+        UUID emote = handler.be.emote();
+        btnDetenerEmote.visible = btnEmote != null || emote != null;
+        btnDetenerEmote.active = cambiaEmote && emote != null;
         if (btnEmote != null) {
-            btnEmote.active = toca;
-            java.util.UUID e = handler.be.emote();
-            btnEmote.setMessage(e == null ? Text.translatable("modamod.maniqui.emote.ninguno")
-                    : Text.translatable("modamod.maniqui.emote", EmotecraftCompat.nombre(e)));
+            btnEmote.active = cambiaEmote;
+            btnEmote.setMessage(Text.translatable(buscandoEmote ? "modamod.maniqui.emote.cerrar" : "modamod.maniqui.emote.buscar"));
+            btnEmote.setTooltip(emote == null ? null : Tooltip.of(Text.translatable("modamod.maniqui.emote", EmotecraftCompat.nombre(emote))));
         }
+        if (!cambiaEmote && buscandoEmote) mostrarEmotes(false);
         btnCandado.active = com.modamod.util.Candado.puedeAlternar(handler.estado());
         btnCandado.setMessage(Text.translatable(com.modamod.util.Candado.cerrado(handler.estado())
                 ? "modamod.candado.cerrado" : "modamod.candado.abierto"));
@@ -256,7 +435,8 @@ public class ManiquiScreen extends HandledScreen<ManiquiScreenHandler> {
         if (!arrastrando) for (SliderPose s : sliders) s.refrescar();
         panel.actualizar(this.x, this.y);
         super.render(context, mouseX, mouseY, delta);
-        dibujarPreview(context, mouseY);
+        if (eligiendoTono) dibujarRostro(context, mouseX, mouseY);
+        else dibujarPreview(context, mouseY);
         drawMouseoverTooltip(context, mouseX, mouseY);
     }
 
@@ -342,6 +522,20 @@ public class ManiquiScreen extends HandledScreen<ManiquiScreenHandler> {
         for (var slot : handler.slots) {
             if (slot.isEnabled() && slot instanceof com.modamod.ropa.SlotDeRopa && !slot.hasStack()) {
                 c.drawTexture(ICONO_LUGAR, x0 + slot.x, y0 + slot.y, 0, 0, 16, 16, 16, 16);
+            }
+        }
+        if (buscandoEmote) {
+            int bx = x0 + X_EMOTES, by = y0 + Y_EMOTES;
+            c.fill(bx, by, bx + ANCHO_EMOTES, by + ALTO_EMOTES, 0xFFD6B58B);
+            c.drawBorder(bx, by, ANCHO_EMOTES, ALTO_EMOTES, tema.oscuro);
+            if (resultadosEmote.isEmpty()) {
+                c.drawCenteredTextWithShadow(textRenderer, Text.translatable("modamod.maniqui.emote.sin_resultados"),
+                        bx + ANCHO_EMOTES / 2, by + 29, 0xFF4A3828);
+            } else {
+                Text rango = Text.literal((desdeEmote + 1) + "–" + Math.min(desdeEmote + FILAS_EMOTES, resultadosEmote.size())
+                        + " / " + resultadosEmote.size());
+                c.drawText(textRenderer, rango, bx + (ANCHO_EMOTES - textRenderer.getWidth(rango)) / 2,
+                        by + 139, EstiloPergamino.TEXTO, false);
             }
         }
     }

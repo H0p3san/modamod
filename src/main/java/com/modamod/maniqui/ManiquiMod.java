@@ -65,6 +65,18 @@ public final class ManiquiMod {
                     }, context.server());
                 }));
 
+        net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.playC2S()
+                .register(TonoManiquiPayload.ID, TonoManiquiPayload.CODEC);
+        net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.registerGlobalReceiver(TonoManiquiPayload.ID,
+                (payload, context) -> context.server().execute(() -> {
+                    var jugador = context.player();
+                    if (jugador.currentScreenHandler instanceof ManiquiScreenHandler pantalla
+                            && pantalla.be.getPos().equals(payload.pos()) && pantalla.be.figura() == payload.figura()
+                            && pantalla.be.canPlayerUse(jugador) && pantalla.be.candado().puedeTocar(jugador)) {
+                        pantalla.be.setTonoPiel(payload.tono());
+                    }
+                }));
+
         // Emote de Emotecraft (2026-10-04): el servidor solo guarda el UUID, lo evalúa cada cliente.
         net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.playC2S()
                 .register(ElegirEmoteManiquiPayload.ID, ElegirEmoteManiquiPayload.CODEC);

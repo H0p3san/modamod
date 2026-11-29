@@ -2,7 +2,10 @@ package com.modamod.pruebas;
 
 import com.modamod.prenda.Parte;
 import com.modamod.render.CuerpoGeometria;
+import com.modamod.render.SkinToneSampler;
 import net.minecraft.client.model.ModelPart;
+import net.minecraft.client.texture.NativeImage;
+import net.minecraft.client.util.SkinTextures;
 
 import java.lang.reflect.Field;
 import java.nio.file.Files;
@@ -71,6 +74,33 @@ public final class MotorPruebas {
 
     public static void main(String[] args) throws Exception {
         Informe inf = new Informe("motor (geometria)");
+        try (var img = new NativeImage(64, 64, true)) {
+            int ropa = 0xFFBF5015;
+            int piel = 0xFF5972AA;
+            img.fillRect(8, 8, 8, 8, ropa);
+            img.fillRect(44, 26, 4, 6, ropa);
+            img.fillRect(36, 58, 4, 6, ropa);
+            img.fillRect(9, 11, 6, 1, 0xFF5E79B3);
+            img.fillRect(11, 12, 2, 1, piel);
+            img.fillRect(9, 13, 2, 2, piel);
+            img.fillRect(13, 13, 2, 2, piel);
+            Informe.verificar(SkinToneSampler.sampleFigureSkinTone(img, SkinTextures.Model.WIDE) == piel,
+                    "la ropa y el pelo no deben ganarle a los tonos vecinos de la cara");
+            img.fillRect(8, 8, 8, 8, 0);
+            Informe.verificar(SkinToneSampler.sampleFigureSkinTone(img, SkinTextures.Model.WIDE) == ropa,
+                    "si la cara está vacía, el tono sale de los brazos");
+            inf.ok("tono de la skin del maniquí", "prioriza la cara y usa los brazos como respaldo");
+        } catch (Throwable t) { inf.fallo("tono de la skin del maniquí", t.toString()); }
+
+        try (var steve = NativeImage.read(MotorPruebas.class.getResourceAsStream("/assets/minecraft/textures/entity/player/wide/steve.png"));
+             var alex = NativeImage.read(MotorPruebas.class.getResourceAsStream("/assets/minecraft/textures/entity/player/slim/alex.png"))) {
+            Informe.verificar(SkinToneSampler.sampleFigureSkinTone(steve, SkinTextures.Model.WIDE) == 0xFF5972AA,
+                    "Steve debe usar el tono de la mejilla");
+            Informe.verificar(SkinToneSampler.sampleFigureSkinTone(alex, SkinTextures.Model.SLIM) == 0xFFBFDAEF,
+                    "Alex debe usar el tono de la mejilla");
+            inf.ok("skins Steve y Alex", "tono de la cara en ambos modelos");
+        } catch (Throwable t) { inf.fallo("skins Steve y Alex", t.toString()); }
+
         // Oversize: cada parte con malla propia (Blockbench) responde y no se achica al inflar.
         Object[][] partes = {{Parte.TORSO, false}, {Parte.TORSO, true}, {Parte.BRAZO_DER, false}, {Parte.BRAZO_IZQ, false},
                 {Parte.PIERNA_DER, false}, {Parte.PIERNA_IZQ, false}};

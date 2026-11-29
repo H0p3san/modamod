@@ -186,16 +186,18 @@ public final class RelieveRender {
         boolean slim = mapa.slim;
         int caraIdx = MapaRelieve.caraEn(parte, (umin + umax) * 0.5f * 64f, slim);
         if (caraIdx < 0 || mapa.plana(parte, caraIdx) || umax - umin < 1e-6f) return false;
-        // Esquinas: A (umin, vmin), B (umax, vmin), D (umin, vmax).
-        ModelPart.Vertex a = null, b = null, d = null;
+        // Esquinas en orden UV: las filas que se angostan son trapecios.
+        ModelPart.Vertex a = null, b = null, c = null, d = null;
         for (ModelPart.Vertex v : vs) {
             boolean uMin = Math.abs(v.u - umin) < 1e-6f, vMin = Math.abs(v.v - vmin) < 1e-6f;
             if (uMin && vMin) a = v;
             else if (!uMin && vMin) b = v;
             else if (uMin) d = v;
+            else c = v;
         }
-        if (a == null || b == null || d == null) return false;
+        if (a == null || b == null || c == null || d == null) return false;
         Vector3f pa = a.pos, ab = new Vector3f(b.pos).sub(a.pos), ad = new Vector3f(d.pos).sub(a.pos);
+        Vector3f ajusteEsquina = new Vector3f(c.pos).sub(b.pos).sub(d.pos).add(pa);
         float largoU = ab.length(), largoV = ad.length();
         if (largoU < 1e-5f || largoV < 1e-5f) return false;
         Vector3f tu = new Vector3f(ab).div(largoU), tv = new Vector3f(ad).div(largoV);
@@ -211,7 +213,7 @@ public final class RelieveRender {
         // con caída tienen inclinaciones apenas distintas, y empujando cada una por su normal el borde común se abría en una
         // rendija finísima (líneas de puntos). En una caja recta la normal ya es horizontal: no cambia nada.
         Vector3f empuje = new Vector3f(n.x(), 0f, n.z()).normalize();
-        Geo g = new Geo(pa, ab, ad, n, empuje, escala, umin, umax, vmin, vmax);
+        Geo g = new Geo(pa, ab, ad, ajusteEsquina, n, empuje, escala, umin, umax, vmin, vmax);
         if (estilo == Estilo.ESCALONADO || estilo == Estilo.ESCALONADO_GRUESO) {
             escalonado(g, ctx, caraIdx, ancho, fu0, fu1, fv0, fv1, nu, nv, tu, tv);
         } else {
@@ -221,11 +223,12 @@ public final class RelieveRender {
     }
 
     /** Lo que hace falta para emitir vértices de una cara. */
-    private record Geo(Vector3f a, Vector3f ab, Vector3f ad,
+    private record Geo(Vector3f a, Vector3f ab, Vector3f ad, Vector3f ajusteEsquina,
                        Vector3f n, Vector3f empuje, float escala, float umin, float umax, float vmin, float vmax) {
         /** Punto (s, t) de la cara, salido {@code h} px hacia afuera. */
         Vector3f punto(float s, float t, float h) {
             return new Vector3f(a).add(ab.x * s, ab.y * s, ab.z * s).add(ad.x * t, ad.y * t, ad.z * t)
+                    .fma(s * t, ajusteEsquina)
                     .add(empuje.x * h * escala, empuje.y * h * escala, empuje.z * h * escala);
         }
 

@@ -41,8 +41,10 @@ public final class SkinTextureAccess {
     private SkinTextureAccess() {}
 
     public static NativeImage tryGetImage(SkinTextures skin) {
-        if (skin == null) return null;
-        Identifier id = skin.texture();
+        return skin == null ? null : tryGetImage(skin.texture());
+    }
+
+    public static NativeImage tryGetImage(Identifier id) {
         if (id == null || FAILED.contains(id)) return null;
 
         NativeImage cached = CACHE.get(id);
