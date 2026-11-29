@@ -26,7 +26,7 @@ public final class EmotecraftCompat {
     public static String nombre(UUID id) { return CARGADO ? EmotecraftImpl.nombre(id) : "?"; }
 
     /** Pone la pose del emote {@code id} (en este instante) sobre el modelo; false si no se pudo (no existe, sin mod). */
-    public static boolean aplicar(ManiquiBlockEntity be, UUID id, PlayerEntityModel<LivingEntity> m) {
+    public static boolean aplicar(ManiquiBlockEntity be, @org.jetbrains.annotations.Nullable UUID id, PlayerEntityModel<LivingEntity> m) {
         return CARGADO && EmotecraftImpl.aplicar(be, id, m);
     }
 

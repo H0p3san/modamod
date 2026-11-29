@@ -47,7 +47,11 @@ final class EmotecraftImpl {
         return h == null ? "?" : h.name.getString();
     }
 
-    static boolean aplicar(ManiquiBlockEntity be, UUID id, PlayerEntityModel<LivingEntity> m) {
+    static boolean aplicar(ManiquiBlockEntity be, @org.jetbrains.annotations.Nullable UUID id, PlayerEntityModel<LivingEntity> m) {
+        if (id == null) {
+            REPRODUCTORES.remove(be);
+            return false;
+        }
         EmoteHolder holder = EmoteHolder.list.get(id);
         if (holder == null) return false;
         Reproductor r = REPRODUCTORES.computeIfAbsent(be, k -> new Reproductor());

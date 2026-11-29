@@ -83,7 +83,54 @@ public final class SkinToneSampler {
         return bestCount > 0 ? best : FALLBACK_ABGR;
     }
 
+    /** En una figura da prioridad a las mejillas y la nariz, que se ven junto al cuerpo reconstruido. */
+    public static int sampleFigureSkinTone(NativeImage skinImage, SkinTextures.Model model) {
+        if (skinImage == null) return FALLBACK_ABGR;
+        Map<Integer, Integer> cara = new java.util.LinkedHashMap<>();
+        tally(cara, skinImage, new Region(10, 10, 13, 10), 1);
+        tally(cara, skinImage, new Region(9, 11, 14, 11), 2);
+        tally(cara, skinImage, new Region(11, 12, 12, 12), 2);
+        tally(cara, skinImage, new Region(9, 13, 10, 14), 3);
+        tally(cara, skinImage, new Region(13, 13, 14, 14), 3);
+        int mejor = FALLBACK_ABGR;
+        int votos = 0, exactos = 0;
+        for (var candidato : cara.entrySet()) {
+            int cerca = 0;
+            for (var muestra : cara.entrySet()) {
+                if (distanciaRgb(candidato.getKey(), muestra.getKey()) <= 30 * 30) cerca += muestra.getValue();
+            }
+            if (cerca > votos || cerca == votos && candidato.getValue() > exactos) {
+                mejor = candidato.getKey();
+                votos = cerca;
+                exactos = candidato.getValue();
+            }
+        }
+        // Si la cara está vacía o solo quedan un par de píxeles, el muestreo general incluye los brazos.
+        if (votos < 8) return sampleSkinTone(skinImage, model);
+
+        // El centro del grupo puede ser un sombreado de transición. Devuelve el tono más repetido del grupo.
+        int tono = mejor;
+        for (var muestra : cara.entrySet()) {
+            if (muestra.getValue() > exactos && distanciaRgb(mejor, muestra.getKey()) <= 30 * 30) {
+                tono = muestra.getKey();
+                exactos = muestra.getValue();
+            }
+        }
+        return tono;
+    }
+
+    private static int distanciaRgb(int a, int b) {
+        int r = (a & 255) - (b & 255);
+        int g = ((a >>> 8) & 255) - ((b >>> 8) & 255);
+        int azul = ((a >>> 16) & 255) - ((b >>> 16) & 255);
+        return r * r + g * g + azul * azul;
+    }
+
     private static void tally(Map<Integer, Integer> counts, NativeImage img, Region r) {
+        tally(counts, img, r, 1);
+    }
+
+    private static void tally(Map<Integer, Integer> counts, NativeImage img, Region r, int peso) {
         for (int y = r.y0(); y <= r.y1(); y++) {
             for (int x = r.x0(); x <= r.x1(); x++) {
                 if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) continue;
@@ -95,7 +142,7 @@ public final class SkinToneSampler {
                 }
                 // Pixeles transparentes no son piel (skins con zonas vacías).
                 if (((px >> 24) & 0xFF) < 250) continue;
-                counts.merge(px, 1, Integer::sum);
+                counts.merge(px, peso, Integer::sum);
             }
         }
     }

@@ -96,6 +96,7 @@ public class ManiquiBlockEntity extends BlockEntity
     /** Emote de Emotecraft que baila la figura (null = ninguno); lo evalúa cada cliente que tenga el mod. */
     @Nullable
     private java.util.UUID emote;
+    private int tonoPiel = -1;
     private final com.modamod.util.Candado candado = new com.modamod.util.Candado();
     /** Talle de busto de la figura: 0 = sin, 1..{@code PerfilCuerpo.BUSTO_MAXIMO} como los de los Estrógenos. */
     private int busto = 0;
@@ -126,6 +127,14 @@ public class ManiquiBlockEntity extends BlockEntity
 
     public int figura() { return figura; }
 
+    public int tonoPiel() { return tonoPiel; }
+
+    public void setTonoPiel(int tono) {
+        if (!figuraSkin() || tono < -1 || tono > 0xFFFFFF || tonoPiel == tono) return;
+        tonoPiel = tono;
+        markDirty();
+    }
+
     /** Nombre (clave de textura) de la skin de Mojang elegida, o null si la figura usa otra cosa. */
     @Nullable
     public String predefinida() {
@@ -147,6 +156,9 @@ public class ManiquiBlockEntity extends BlockEntity
 
     /** La skin de un jugador elegido por nombre (2026-10-04, "elegir skin escribiendo el nombre"). */
     public void elegirJugador(com.mojang.authlib.GameProfile perfil) {
+        if (figura != FIGURA_JUGADOR || dueno == null || !dueno.id().equals(java.util.Optional.ofNullable(perfil.getId()))) {
+            tonoPiel = -1;
+        }
         dueno = new net.minecraft.component.type.ProfileComponent(perfil);
         figura = FIGURA_JUGADOR;
         markDirty();
@@ -373,6 +385,7 @@ public class ManiquiBlockEntity extends BlockEntity
             return true;
         }
         if (id == BTN_FIGURA) {
+            tonoPiel = -1;
             figura = figura == FIGURA_PREDEFINIDA_BASE + PREDEFINIDAS.length - 1 || figura == FIGURA_JUGADOR
                     ? FIGURA_MANIQUI : figura + 1;
             // "Tu skin" = la de quien aprieta (así sirve también en maniquíes
@@ -511,6 +524,7 @@ public class ManiquiBlockEntity extends BlockEntity
         nbt.putInt("Figura", figura);
         candado.guardar(nbt);
         if (emote != null) nbt.putUuid("Emote", emote);
+        if (tonoPiel >= 0) nbt.putInt("TonoPiel", tonoPiel);
         nbt.putInt("Busto", busto);
         nbt.putBoolean("Twirl", twirl);
         if (dueno != null) {
@@ -535,6 +549,8 @@ public class ManiquiBlockEntity extends BlockEntity
         figura = nbt.contains("Figura") ? nbt.getInt("Figura") : (nbt.getBoolean("FiguraSkin") ? FIGURA_TU_SKIN : FIGURA_MANIQUI);
         candado.leer(nbt);
         emote = nbt.containsUuid("Emote") ? nbt.getUuid("Emote") : null;
+        int tono = nbt.contains("TonoPiel", net.minecraft.nbt.NbtElement.INT_TYPE) ? nbt.getInt("TonoPiel") : -1;
+        tonoPiel = figuraSkin() && tono >= 0 && tono <= 0xFFFFFF ? tono : -1;
         busto = nbt.getInt("Busto");
         twirl = nbt.getBoolean("Twirl");
         dueno = nbt.contains("Dueno")

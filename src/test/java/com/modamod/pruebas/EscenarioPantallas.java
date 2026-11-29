@@ -650,6 +650,10 @@ public final class EscenarioPantallas {
                 com.modamod.item.TopCorte.setConCapucha(top, true);
                 be.setStack(PruebaRopa.indice(PruebaRopa.REMERA, 0), top);
                 be.setStack(PruebaRopa.indice(PruebaRopa.PANTALON, 1), new ItemStack(ModamodItems.POLLERA));
+                ItemStack medias = new ItemStack(ModamodItems.MEDIAS);
+                Calce.escribir(medias, Calce.AJUSTADO);
+                com.modamod.region.RegionResolver.ponerColorBase(medias, 0xAB2463);
+                be.setStack(PruebaRopa.indice(PruebaRopa.MEDIAS, 2), medias);
                 return null;
             });
         });
@@ -675,7 +679,84 @@ public final class EscenarioPantallas {
             var be = maniqui.apply(c);
             verificar(!be.frenteAbierto() && !be.capuchaArriba() && !be.twirl(), "los botones no alternan: frente=" + be.frenteAbierto() + " capucha=" + be.capuchaArriba() + " twirl=" + be.twirl());
         });
+        r.hacer("alternar a una skin de Mojang", 0, c -> {
+            boton(c, com.modamod.maniqui.ManiquiBlockEntity.BTN_FIGURA);
+            boton(c, com.modamod.maniqui.ManiquiBlockEntity.BTN_FIGURA);
+        });
+        r.paso("el maniquí con medias recibe la skin", c ->
+                c.world.getBlockEntity(posManiqui[0]) instanceof com.modamod.maniqui.ManiquiBlockEntity be
+                        && be.predefinida() != null && be.prendasPuestas().stream().anyMatch(s -> s.isOf(ModamodItems.MEDIAS)));
+        r.hacer("la skin elegida genera la textura del cuerpo reconstruido", 0, c -> {
+            var be = (com.modamod.maniqui.ManiquiBlockEntity) c.world.getBlockEntity(posManiqui[0]);
+            String nombre = be.predefinida();
+            boolean slim = com.modamod.maniqui.ManiquiBlockEntity.predefinidaEsFina(nombre);
+            var piel = net.minecraft.util.Identifier.ofVanilla("textures/entity/player/" + (slim ? "slim/" : "wide/") + nombre + ".png");
+            var cuerpo = com.modamod.render.CuerpoBaseTextures.deSkin(piel, com.modamod.body.PerfilCuerpo.DEFECTO, slim);
+            verificar(cuerpo != null && !cuerpo.equals(piel), "la skin no generó una textura de cuerpo");
+        });
+        r.dejarPasar(20).captura("maniqui-medias-skin");
+        r.paso("abrir el selector de tono", c -> pulsar(c, "modamod.maniqui.tono.elegir"));
+        r.dejarPasar(5).captura("maniqui-selector-tono");
+        r.hacer("elegir un píxel del rostro", 0, c -> {
+            var pantalla = c.currentScreen;
+            int x = (pantalla.width - com.modamod.maniqui.ManiquiScreenHandler.ANCHO) / 2;
+            int y = (pantalla.height - com.modamod.maniqui.ManiquiScreenHandler.ALTO) / 2;
+            pantalla.mouseClicked(x + 20 + 16 + 8, y + 82 + 5 * 16 + 8, 0);
+            pantalla.mouseReleased(x + 20 + 16 + 8, y + 82 + 5 * 16 + 8, 0);
+        });
+        r.paso("el tono tomado del rostro se sincroniza", c ->
+                c.world.getBlockEntity(posManiqui[0]) instanceof com.modamod.maniqui.ManiquiBlockEntity be
+                        && be.tonoPiel() == 0xAA7259);
+        r.hacer("el tono RGB queda guardado en el servidor", 0, c -> enServidor(c, () -> {
+            var w = jugador(c).getServerWorld();
+            var be = (com.modamod.maniqui.ManiquiBlockEntity) w.getBlockEntity(posManiqui[0]);
+            verificar(be.createNbt(w.getRegistryManager()).getInt("TonoPiel") == 0xAA7259, "no guardó el tono elegido");
+            return null;
+        }));
+        r.paso("volver al tono automático", c -> pulsar(c, "modamod.maniqui.tono.auto"));
+        r.paso("el tono automático se sincroniza", c ->
+                c.world.getBlockEntity(posManiqui[0]) instanceof com.modamod.maniqui.ManiquiBlockEntity be && be.tonoPiel() == -1);
+
+        if (com.modamod.client.EmotecraftCompat.disponible()) {
+            java.util.UUID[] elegido = {null};
+            r.paso("abrir el buscador de emotes", c -> pulsar(c, "modamod.maniqui.emote.buscar"));
+            r.hacer("filtrar por nombre de emote", 0, c -> {
+                elegido[0] = com.modamod.client.EmotecraftCompat.lista().getLast();
+                String nombre = com.modamod.client.EmotecraftCompat.nombre(elegido[0]);
+                c.currentScreen.children().stream()
+                        .filter(net.minecraft.client.gui.widget.TextFieldWidget.class::isInstance)
+                        .map(net.minecraft.client.gui.widget.TextFieldWidget.class::cast)
+                        .filter(campo -> campo.visible && campo.getMessage().equals(Text.translatable("modamod.maniqui.emote.campo")))
+                        .findFirst().orElseThrow().setText(nombre);
+            });
+            r.dejarPasar(4).captura("maniqui-buscar-emote");
+            r.paso("elegir el resultado filtrado", c -> {
+                String nombre = com.modamod.client.EmotecraftCompat.nombre(elegido[0]);
+                return pulsarTexto(c, nombre.substring(0, Math.min(nombre.length(), 12)), false);
+            });
+            r.paso("el UUID elegido llega al cliente", c ->
+                    c.world.getBlockEntity(posManiqui[0]) instanceof com.modamod.maniqui.ManiquiBlockEntity be
+                            && elegido[0].equals(be.emote()));
+            r.paso("detener con Volver a pose", c -> pulsar(c, "modamod.maniqui.emote.pose"));
+            r.paso("el emote se borra y vuelve la pose guardada", c ->
+                    c.world.getBlockEntity(posManiqui[0]) instanceof com.modamod.maniqui.ManiquiBlockEntity be
+                            && be.emote() == null && be.pose() == com.modamod.maniqui.PoseManiqui.PARADO);
+        }
         r.hacer("cerrar el Maniqui", 5, c -> c.player.closeHandledScreen());
         return r;
+    }
+
+    private static boolean pulsar(MinecraftClient c, String clave) {
+        return pulsarTexto(c, Text.translatable(clave).getString(), true);
+    }
+
+    private static boolean pulsarTexto(MinecraftClient c, String texto, boolean exacto) {
+        var boton = c.currentScreen.children().stream().filter(ButtonWidget.class::isInstance)
+                .map(ButtonWidget.class::cast).filter(b -> b.visible && b.active)
+                .filter(b -> exacto ? b.getMessage().getString().equals(texto) : b.getMessage().getString().startsWith(texto))
+                .findFirst().orElse(null);
+        if (boton == null) return false;
+        boton.onPress();
+        return true;
     }
 }

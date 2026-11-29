@@ -1369,7 +1369,13 @@ public final class CuerpoGeometria {
 
     /** {@code conPunta}: false cuando el calzado abierto dibuja el pie (ver {@link #telaConVolumenDePierna}): sin la punta de piel. */
     public static ModelPart cuerpoConVolumenDePierna(Parte parte, float dilatacionBase, int desde, int hasta, boolean conPunta) {
-        String key = parte.clave() + "|" + dilatacionBase + "|" + desde + "|" + hasta + (conPunta ? "" : "|sinpunta");
+        return cuerpoConVolumenDePierna(parte, dilatacionBase, desde, hasta, conPunta, false);
+    }
+
+    static ModelPart cuerpoConVolumenDePierna(Parte parte, float dilatacionBase, int desde, int hasta, boolean conPunta,
+                                               boolean bajoMediaContinua) {
+        String key = parte.clave() + "|" + dilatacionBase + "|" + desde + "|" + hasta + (conPunta ? "" : "|sinpunta")
+                + (bajoMediaContinua ? "|figura" : "");
         ModelPart cacheada = RAICES_CUERPO_VOLUMEN.get(key);
         if (cacheada != null) return cacheada;
 
@@ -1384,14 +1390,22 @@ public final class CuerpoGeometria {
             if (fila != 0) caras.remove(net.minecraft.util.math.Direction.DOWN);
             // Con tela arriba, apenas por dentro de ella; sin tela (media corta), el perfil
             // pelado: el muslo tiene forma aunque no haya media ahí.
-            float dil = (fila >= desde && fila < hasta)
-                    ? (dilTelaFila(dilatacionBase, fila) - MARGEN_PIEL) * S
-                    : dilTelaFila(dilatacionBase, fila) * S;
+            float dil = dilTelaFila(dilatacionBase, fila);
+            if (fila >= desde && fila < hasta) {
+                if (bajoMediaContinua) {
+                    // Los bordes suaves de la media interpolan con la fila vecina. La piel de esta fila
+                    // tiene que quedar por dentro de ambos bordes, incluso cuando el tobillo se angosta.
+                    float arriba = fila > desde ? (dil + dilTelaFila(dilatacionBase, fila - 1)) / 2F : dil;
+                    float abajo = fila + 1 < hasta ? (dil + dilTelaFila(dilatacionBase, fila + 1)) / 2F : dil;
+                    dil = Math.min(dil, Math.min(arriba, abajo));
+                }
+                dil -= MARGEN_PIEL;
+            }
             cuboides.add(new ModelPart.Cuboid(
                     t.uvX(), t.uvY() + fila * S,
                     t.originX(), t.originY() + fila * S, t.originZ(),
                     t.sizeX(), S, t.sizeZ(),
-                    dil, 0F, dil,
+                    dil * S, 0F, dil * S,
                     false, texW, texW, caras));
         }
         // Planta de la piel (pierna y punta): sin esto, desde abajo se ve el cielo a través
