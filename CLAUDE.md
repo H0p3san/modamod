@@ -20,6 +20,13 @@
   vivas (fuera del heap, no las ve la JVM). Comandos: `/modamoddebug memoria`, `... memoria sitios`, `... memoria rastrear`, `... memoria lwjgl`
   (rastrear guarda el lugar del código que creó cada imagen; arranca apagado porque recorre la pila). `PerfHud` muestra las
   mismas cifras. El mixin tiene `require = 0`: si cambian las firmas de `NativeImage` no cuenta pero el juego arranca.
+- **Contador de imágenes** (2026-11-29, fase 2): `NativeImage` tiene DOS constructores que reservan (el privado con
+  puntero, para PNG leídos, y el público `(Format,int,int,boolean)`); el mixin engancha los dos. Antes solo el privado y
+  `imagenes_mb` daba negativo.
+- **Control remoto para pruebas** (2026-11-29): con `-Dmodamod.control=true`, `MemoriaMod` ejecuta cada segundo las líneas
+  de `<juego>/modamod_debug/comandos.txt` como comandos de chat (cliente y mundo) y borra el archivo; las respuestas
+  quedan en `latest.log`. Así Claude prueba en el juego sin mouse (`/setblock` de maniquíes, `/tp`, `/modamoddebug ...`).
+  Con el juego en segundo plano hace falta F3+P (no pausar al perder el foco).
 - Memoria nativa: los buffers de render (LWJGL, `jemalloc.dll`) no los cuenta NMT. Para separar fuga de retención de jemalloc:
   correr una vez con `-Dorg.lwjgl.system.allocator=system` y comparar la curva de `comprometida_mb`.
 - **Fuga de memoria del cuerpo base** (2026-11-29, ~3 GB/min con shaders, cerraba el juego a ~37 GiB): la recarga de

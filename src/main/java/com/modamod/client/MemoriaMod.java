@@ -39,6 +39,7 @@ public final class MemoriaMod {
     private static final Logger LOG = LoggerFactory.getLogger("modamod/memoria");
     private static final int CADA_TICKS = 600;                       // 30 s
     private static final boolean ACTIVA = !"false".equals(System.getProperty("modamod.memoria"));
+    private static final boolean CONTROL = Boolean.getBoolean("modamod.control");
     private static final String CABECERA = "hora,segundos,comprometida_mb,fisica_libre_mb,heap_usado_mb,heap_max_mb,"
             + "no_heap_mb,buffers_directos_mb,imagenes_vivas,imagenes_mb,imagenes_creadas,imagenes_cerradas,"
             + "texturas_dinamicas,telas_compuestas,imagenes_base,imagenes_base_mb,acabados_telas,acabados_cuadros,fps\n";
@@ -95,6 +96,30 @@ public final class MemoriaMod {
                             for (String l : reporteLwjgl()) ctx.getSource().sendFeedback(Text.literal(l));
                             return 1;
                         })))));
+        if (CONTROL) {
+            // Control remoto para pruebas (2026-11-29, "no hay un control remoto de minecraft?"): cada segundo ejecuta las
+            // líneas de modamod_debug/comandos.txt como si se escribieran en el chat (comandos del cliente y del mundo) y
+            // borra el archivo. Solo con -Dmodamod.control=true: sin el flag no lee nada. Las respuestas quedan en latest.log.
+            ClientTickEvents.END_CLIENT_TICK.register(c -> {
+                if (c.getNetworkHandler() == null || c.world == null || c.world.getTime() % 20 != 0) return;
+                Path cmds = archivo().resolveSibling("comandos.txt");
+                if (!Files.exists(cmds)) return;
+                try {
+                    List<String> lineas = Files.readAllLines(cmds);
+                    Files.delete(cmds);
+                    for (String l : lineas) {
+                        String cmd = l.strip();
+                        if (cmd.isEmpty() || cmd.startsWith("#")) continue;
+                        if (cmd.startsWith("/")) cmd = cmd.substring(1);
+                        LOG.info("[ModaMod] control remoto: /{}", cmd);
+                        c.getNetworkHandler().sendChatCommand(cmd);
+                    }
+                } catch (IOException | RuntimeException e) {
+                    LOG.warn("[ModaMod] control remoto: no se pudo leer {}", cmds, e);
+                }
+            });
+            LOG.info("[ModaMod] control remoto prendido: {}", archivo().resolveSibling("comandos.txt"));
+        }
         if (!ACTIVA) return;
         ClientTickEvents.END_CLIENT_TICK.register(c -> {
             if (++ticks % CADA_TICKS != 0) return;
@@ -186,7 +211,8 @@ public final class MemoriaMod {
         var orden = porPila.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue()[0], a.getValue()[0])).limit(25).toList();
         StringBuilder sb = new StringBuilder(String.format(java.util.Locale.ROOT,
                 "memoria LWJGL sin liberar: %.1f MB en %d pilas (las más pesadas primero)%n", mb(total), porPila.size()));
-        for (var e : orden) sb.append(String.format(java.util.Locale.ROOT, "%n%9.1f MB  %d pedidos%n%s", mb(e.getValue()[0]), e.getValue()[1], e.getKey()));
+        // Sin columna de cantidad: LWJGL ya junta los pedidos con la misma pila y avisa una vez por pila (2026-11-29, fase 2).
+        for (var e : orden) sb.append(String.format(java.util.Locale.ROOT, "%n%9.1f MB%n%s", mb(e.getValue()[0]), e.getKey()));
         Path a = archivo().resolveSibling("lwjgl_por_pila.txt");
         try {
             Files.createDirectories(a.getParent());
