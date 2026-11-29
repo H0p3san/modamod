@@ -70,6 +70,10 @@ public final class ClothingTextureCache {
         CACHE_BORDE_CUELLO.clear();
         CACHE_SOLAPA.clear();
         CuerpoBaseTextures.limpiar();  // guarda referencias a las imágenes base que se cierran acá abajo
+        SkinTextureAccess.limpiar();
+        ComposedSkin.limpiar();
+        PatronGenerador.limpiar();
+        com.modamod.sublimadora.EstampaTextures.limpiar();
         for (Identifier id : IMAGENES_PROPIAS) {
             NativeImage img = BASE_IMAGE_CACHE.get(id);
             if (img != null) img.close();

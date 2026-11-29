@@ -452,6 +452,7 @@ public final class CuerpoBaseTextures {
         for (NativeImage m : MASCARAS_PROPIAS) m.close();
         MASCARAS_PROPIAS.clear();
         MASCARAS.clear();
+        REFERENCIAS.clear();  // claves = máscaras ya cerradas: solo crecía con cada recarga
     }
 
     /**

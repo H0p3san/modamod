@@ -28,11 +28,12 @@ public final class ApliquesCustomCliente {
             String clave = payload.clave();
             // Lo que manda el servidor no pisa los modelos ni las texturas del mod.
             if (!clave.matches(ApliquesCustom.PREFIJO + "[a-z0-9_]{1,32}")) return;
+            NativeImage icono = null, textura = null;
             try {
                 Model crudo = KeyFramesAdapter.GEO_GSON.fromJson(new String(payload.geo(), StandardCharsets.UTF_8), Model.class);
                 var horneado = BakedModelFactory.getForNamespace(Modamod.MOD_ID).constructGeoModel(GeometryTree.fromModel(crudo));
-                NativeImage icono = NativeImage.read(payload.icono());
-                NativeImage textura = payload.textura().length == 0 ? null : NativeImage.read(payload.textura());
+                icono = NativeImage.read(payload.icono());
+                textura = payload.textura().length == 0 ? null : NativeImage.read(payload.textura());
                 // La primera animación del archivo, leída como lo hace GeckoLib con un recurso (solo la sección "animations").
                 // Todo se lee antes de guardar nada: un archivo roto no deja el aplique a medias.
                 var animaciones = payload.animacion().length == 0 ? null : KeyFramesAdapter.GEO_GSON.fromJson(
@@ -40,9 +41,11 @@ public final class ApliquesCustomCliente {
                                 .getAsJsonObject().getAsJsonObject("animations"),
                         software.bernie.geckolib.loading.object.BakedAnimations.class);
                 Identifier geo = ModeloAplique.de(clave).geo();
+                NativeImage iconoListo = icono, texturaLista = textura;
+                icono = textura = null;  // desde acá las imágenes son del aplique: el catch ya no las cierra
                 ApliqueRenderer.MODELOS_CUSTOM.put(geo, horneado);
                 // La anterior no se cierra: puede quedar un teñido a medio armar leyéndola (una imagen chica por recarga).
-                if (textura != null) ApliqueRenderer.TEXTURAS_CUSTOM.put(geo, textura);
+                if (texturaLista != null) ApliqueRenderer.TEXTURAS_CUSTOM.put(geo, texturaLista);
                 else ApliqueRenderer.TEXTURAS_CUSTOM.remove(geo);
                 if (animaciones != null && !animaciones.animations().isEmpty()) {
                     ApliqueRenderer.ANIMACIONES_CUSTOM.put(geo, animaciones.animations().values().iterator().next());
@@ -50,8 +53,11 @@ public final class ApliquesCustomCliente {
                     ApliqueRenderer.ANIMACIONES_CUSTOM.remove(geo);
                 }
                 context.client().getTextureManager().registerTexture(
-                        Identifier.of(Modamod.MOD_ID, "textures/item/molde_aplique_" + clave + ".png"), new NativeImageBackedTexture(icono));
+                        Identifier.of(Modamod.MOD_ID, "textures/item/molde_aplique_" + clave + ".png"), new NativeImageBackedTexture(iconoListo));
             } catch (Exception e) {
+                // Archivo roto a medio leer (2026-11-29, fase 1 de fugas): lo ya leído es memoria nativa que nadie más libera.
+                if (icono != null) icono.close();
+                if (textura != null) textura.close();
                 org.slf4j.LoggerFactory.getLogger("modamod").warn("Aplique custom {}: el modelo, la animación o el icono no se pudo leer", clave, e);
             }
         }));

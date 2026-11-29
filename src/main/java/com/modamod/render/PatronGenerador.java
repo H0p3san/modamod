@@ -178,7 +178,64 @@ public final class PatronGenerador {
         }
     }
 
-    private static final Map<String, NativeImage> CACHE = new HashMap<>();
+    /**
+     * Máscaras ya generadas (1 MB cada una). Con tope (2026-11-29, fase 1 de fugas): antes era un HashMap que no se
+     * vaciaba nunca y cada combinación nueva de patrón en la Estación de Tintes dejaba una máscara viva para siempre.
+     * Solo se expulsan las que no se usaron en {@link CacheDeTexturas#PROTEGIDA_MS}: quien junta varias máscaras para
+     * componer las usa en el mismo cuadro, y cerrar una a mitad de camino repetiría la fuga del cuerpo base.
+     */
+    private static final int TOPE_CACHE = 96;
+    private static final java.util.LinkedHashMap<String, NativeImage> CACHE = new java.util.LinkedHashMap<>(64, 0.75f, true);
+    private static final Map<String, Long> USO = new HashMap<>();
+
+    private static NativeImage deCache(String key) {
+        NativeImage img = CACHE.get(key);
+        if (img != null) USO.put(key, System.currentTimeMillis());
+        return img;
+    }
+
+    private static void aCache(String key, NativeImage img) {
+        NativeImage vieja = CACHE.put(key, img);
+        if (vieja != null && vieja != img) vieja.close();
+        long ahora = System.currentTimeMillis();
+        USO.put(key, ahora);
+        var it = CACHE.entrySet().iterator();
+        while (CACHE.size() > TOPE_CACHE && it.hasNext()) {
+            var e = it.next();  // orden de acceso: la primera es la que hace más que no se usa
+            if (ahora - USO.getOrDefault(e.getKey(), 0L) < CacheDeTexturas.PROTEGIDA_MS) break;
+            it.remove();
+            USO.remove(e.getKey());
+            if (e.getValue() != null) e.getValue().close();
+        }
+    }
+
+    /** Máscaras vivas en la caché y sus MB, para {@code /modamoddebug memoria estres}. */
+    public static String estadoCache() {
+        long bytes = 0;
+        for (NativeImage img : CACHE.values()) if (img != null) bytes += (long) img.getWidth() * img.getHeight() * 4;
+        return String.format(java.util.Locale.ROOT, "%d máscaras (%.0f MB, tope %d)", CACHE.size(), bytes / 1048576.0, TOPE_CACHE);
+    }
+
+    /**
+     * Prueba de carga (2026-11-29, "podes hacer vos las combinaciones?"): genera {@code n} máscaras de patrón al azar
+     * para la remera por el mismo camino que la Estación de Tintes, sin tocar la GUI.
+     */
+    public static void estres(int n) {
+        java.util.Random azar = new java.util.Random();
+        Forma[] formas = Forma.values();
+        TamanoPatron[] tamanos = TamanoPatron.values();
+        for (int i = 0; i < n; i++) {
+            mascaraPara("remera", formas[azar.nextInt(formas.length)], azar.nextInt(24) * 15f, 2,
+                    tamanos[azar.nextInt(tamanos.length)], azar.nextFloat(), azar.nextInt(), 1f + azar.nextFloat(), azar.nextBoolean());
+        }
+    }
+
+    /** Recarga de recursos (desde {@link ClothingTextureCache#limpiarCache()}): las cajas de las prendas pueden cambiar. */
+    public static void limpiar() {
+        for (NativeImage img : CACHE.values()) if (img != null) img.close();
+        CACHE.clear();
+        USO.clear();
+    }
 
     /** Overload de compatibilidad: horizontal (0°), como todo el patrón antes de la rotación. */
     public static NativeImage mascaraPara(String prenda, Forma forma, int grosorBase, TamanoPatron tamano) {
@@ -251,7 +308,7 @@ public final class PatronGenerador {
         int anguloPaso = Math.round(anguloGrados / 15f) * 15;
         int periodo = Math.max(grosor, Math.round(grosor * 2 * distancia));
         String key = prenda + "|" + forma + "|" + anguloPaso + "|" + grosor + "|" + posPaso + "|" + semilla + "|" + periodo + "|" + simetria;
-        NativeImage cacheada = CACHE.get(key);
+        NativeImage cacheada = deCache(key);
         if (cacheada != null) return cacheada;
 
         NativeImage img = mascaraVacia();
@@ -301,7 +358,7 @@ public final class PatronGenerador {
             }));
         }
 
-        CACHE.put(key, img);
+        aCache(key, img);
         return img;
     }
 
@@ -491,14 +548,14 @@ public final class PatronGenerador {
         List<Caja> cajas = cajasDe(prenda);
         if (cajas == null) return null;
         String key = prenda + "|gradiente";
-        NativeImage cacheada = CACHE.get(key);
+        NativeImage cacheada = deCache(key);
         if (cacheada != null) return cacheada;
         NativeImage img = mascaraVacia();
         for (Caja caja : cajas) {
             int hDeg = altoDegrade(prenda, caja);
             recorrer(caja, img, desplegar(prenda, caja, false, (lx, ly) -> pixelMascara(255, false, 0, 0, 0, ly, hDeg)));
         }
-        CACHE.put(key, img);
+        aCache(key, img);
         return img;
     }
 
@@ -548,7 +605,7 @@ public final class PatronGenerador {
         int grillaPaso = Math.floorMod(Math.round(anguloGrilla / 15f) * 15, 360);
         String key = prenda + "|motivo|" + motivo + "|" + k + "|" + repeticion + "|" + semilla + "|" + posPaso
                 + "|" + grillaPaso + "|" + dist.clave();
-        NativeImage cacheada = CACHE.get(key);
+        NativeImage cacheada = deCache(key);
         if (cacheada != null) return cacheada;
 
         NativeImage img = mascaraVacia();
@@ -576,7 +633,7 @@ public final class PatronGenerador {
                 return pixelMascara(cob, rol == ROL_CONTORNO, celda[0], celda[1], semilla, ly, hDeg);
             }));
         }
-        CACHE.put(key, img);
+        aCache(key, img);
         return img;
     }
 

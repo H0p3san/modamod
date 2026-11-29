@@ -52,6 +52,7 @@ public final class SkinTextureAccess {
 
         if (!RenderSystem.isOnRenderThread()) return null;
 
+        NativeImage image = null;
         try {
             AbstractTexture texture = MinecraftClient.getInstance().getTextureManager().getTexture(id);
             if (texture == null) {
@@ -59,22 +60,32 @@ public final class SkinTextureAccess {
                 return null;
             }
 
-            // Caso raro pero gratis: si la textura ya conserva su NativeImage.
+            // Caso raro: la textura conserva su NativeImage. Se copia en vez de guardarla prestada (2026-11-29, fase 1 de
+            // fugas): cuando Minecraft destruye esa textura la cierra y acá quedaba una imagen cerrada, el mismo error que
+            // dejaba el cuerpo base perdiendo una imagen por cuadro.
             if (texture instanceof NativeImageBackedTexture backed && backed.getImage() != null) {
-                NativeImage img = backed.getImage();
-                CACHE.put(id, img);
-                return img;
+                NativeImage prestada = backed.getImage();
+                image = new NativeImage(prestada.getWidth(), prestada.getHeight(), false);
+                image.copyFrom(prestada);
+            } else {
+                // Caso real: leer de vuelta desde la GPU.
+                image = new NativeImage(SKIN_SIZE, SKIN_SIZE, false);
+                RenderSystem.bindTexture(texture.getGlId());
+                image.loadFromTextureImage(0, false);
             }
-
-            // Caso real: leer de vuelta desde la GPU.
-            NativeImage image = new NativeImage(SKIN_SIZE, SKIN_SIZE, false);
-            RenderSystem.bindTexture(texture.getGlId());
-            image.loadFromTextureImage(0, false);
             CACHE.put(id, image);
             return image;
         } catch (Exception e) {
+            if (image != null) image.close();
             FAILED.add(id);
             return null;
         }
+    }
+
+    /** Recarga de recursos (desde {@link ClothingTextureCache#limpiarCache()}): todas las imágenes son copia propia. */
+    public static void limpiar() {
+        for (NativeImage img : CACHE.values()) img.close();
+        CACHE.clear();
+        FAILED.clear();  // una skin que no estaba lista antes de recargar puede estarlo ahora
     }
 }

@@ -387,7 +387,9 @@ public final class EstampaTextures {
 
 
 
-    private static final Map<String, Identifier> CACHE = new HashMap<>();
+    /** Remeras con foto. Con tope (2026-11-29, fase 1 de fugas): era un HashMap y cada foto vista dejaba su textura viva. */
+    private static final com.modamod.render.CacheDeTexturas CACHE = new com.modamod.render.CacheDeTexturas("estampada", 64)
+            .alExpulsar(com.modamod.render.ClothingTextureCache::olvidarImagenCompuesta);
     /** Con tope (2026-11-05): era un HashMap sin límite y cada color o patrón probado en las máquinas dejaba 2 MB vivos. */
     private static final com.modamod.render.CacheDeTexturas CACHE_CUERPO = new com.modamod.render.CacheDeTexturas("remera", 64)
             .alExpulsar(com.modamod.render.ClothingTextureCache::olvidarImagenCompuesta);
@@ -426,12 +428,8 @@ public final class EstampaTextures {
 
         try {
             NativeImage compuesta = componer(silueta, foto);
-            Identifier destino = Identifier.of(Modamod.MOD_ID,
-                    "estampada/" + variante.clave() + "_" + id);
-            MinecraftClient.getInstance().getTextureManager()
-                    .registerTexture(destino, new NativeImageBackedTexture(compuesta));
+            Identifier destino = CACHE.registrar(clave, compuesta);  // desde acá la imagen es de la textura
             com.modamod.render.ClothingTextureCache.registrarImagenCompuesta(destino, compuesta);
-            CACHE.put(clave, destino);
             return destino;
         } catch (Throwable e) {
             FALLADAS.put(clave, true);
@@ -1179,6 +1177,7 @@ public final class EstampaTextures {
     @Nullable
     static NativeImage leerDeLaGpu(Identifier textura, int anchoSugerido, int altoSugerido) {
         if (!RenderSystem.isOnRenderThread()) return null;
+        NativeImage imagen = null;
         try {
             AbstractTexture tex = MinecraftClient.getInstance().getTextureManager().getTexture(textura);
             if (tex == null) return null;
@@ -1194,12 +1193,25 @@ public final class EstampaTextures {
             }
             if (ancho <= 0 || alto <= 0) return null;
 
-            NativeImage imagen = new NativeImage(ancho, alto, false);
+            imagen = new NativeImage(ancho, alto, false);
             imagen.loadFromTextureImage(0, false);
             return imagen;
         } catch (Throwable e) {
+            if (imagen != null) imagen.close();  // memoria nativa: si falla la lectura, no la libera nadie
             return null;
         }
+    }
+
+    /**
+     * Recarga de recursos (desde {@code ClothingTextureCache.limpiarCache()}, 2026-11-29, fase 1 de fugas): las telas
+     * y siluetas se leen de los .png y antes sobrevivían al F3+T con la versión vieja, sin cerrarse nunca.
+     */
+    public static void limpiar() {
+        for (NativeImage img : TELAS.values()) if (img != null) img.close();
+        for (NativeImage img : MASCARAS.values()) if (img != null) img.close();
+        TELAS.clear();
+        MASCARAS.clear();
+        FALLADAS.clear();
     }
 
     /**

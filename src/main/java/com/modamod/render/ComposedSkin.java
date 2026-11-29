@@ -34,6 +34,16 @@ public final class ComposedSkin {
 
     private ComposedSkin() {}
 
+    /**
+     * Recarga de recursos (desde {@link ClothingTextureCache#limpiarCache()}, 2026-11-29, fase 1 de fugas): antes estas
+     * skins compuestas no se destruían nunca y sobrevivían a cada F3+T con la skin vieja.
+     */
+    public static void limpiar() {
+        var texturas = MinecraftClient.getInstance().getTextureManager();
+        for (SkinTextures s : CACHE.values()) texturas.destroyTexture(s.texture());
+        CACHE.clear();
+    }
+
     /** La skin original, o una compuesta si hay prendas que la afecten. */
     public static SkinTextures forPlayer(AbstractClientPlayerEntity player, SkinTextures original) {
         if (original == null || original.texture() == null) return original;
@@ -76,15 +86,12 @@ public final class ComposedSkin {
         NativeImage base = SkinTextureAccess.tryGetImage(original);
         if (base == null) return original;
 
-        NativeImage composed;
+        NativeImage composed = null;
         try {
             composed = new NativeImage(base.getWidth(), base.getHeight(), false);
-            for (int y = 0; y < base.getHeight(); y++) {
-                for (int x = 0; x < base.getWidth(); x++) {
-                    composed.setColor(x, y, base.getColor(x, y));
-                }
-            }
+            composed.copyFrom(base);
         } catch (Exception e) {
+            if (composed != null) composed.close();  // si no, se perdía una imagen por cuadro (se reintenta cada frame)
             return original;
         }
 

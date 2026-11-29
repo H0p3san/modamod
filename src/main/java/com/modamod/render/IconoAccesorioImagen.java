@@ -107,9 +107,14 @@ public final class IconoAccesorioImagen {
             contexto.drawItem(stack, 0, 0);
             contexto.draw();
             NativeImage img = new NativeImage(LADO, LADO, false);
-            fb.beginRead();
-            img.loadFromTextureImage(0, false);
-            img.mirrorVertically();
+            try {
+                fb.beginRead();
+                img.loadFromTextureImage(0, false);
+                img.mirrorVertically();
+            } catch (RuntimeException ex) {
+                img.close();  // 2026-11-29, fase 1 de fugas: memoria nativa, nadie más la libera
+                throw ex;
+            }
             return img;
         } catch (Exception ex) {
             org.slf4j.LoggerFactory.getLogger("modamod").warn("No se pudo dibujar el ícono de {}", stack.getItem(), ex);

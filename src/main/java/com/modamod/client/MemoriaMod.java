@@ -77,6 +77,20 @@ public final class MemoriaMod {
                                     + (ContadorImagenes.rastrear ? "prendido (solo cuenta las imágenes nuevas)" : "apagado")));
                             return 1;
                         }))
+                        .then(ClientCommandManager.literal("estres")
+                                .then(ClientCommandManager.argument("n", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 1000))
+                                        .executes(ctx -> {
+                                            int n = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "n");
+                                            String antes = com.modamod.render.PatronGenerador.estadoCache();
+                                            long t0 = System.currentTimeMillis();
+                                            com.modamod.render.PatronGenerador.estres(n);
+                                            ctx.getSource().sendFeedback(Text.literal(String.format(
+                                                    "[memoria] estrés: %d patrones en %d ms | antes %s | ahora %s", n,
+                                                    System.currentTimeMillis() - t0, antes, com.modamod.render.PatronGenerador.estadoCache())));
+                                            ctx.getSource().sendFeedback(Text.literal(
+                                                    "[memoria] lo usado hace <20 s no se expulsa: repetilo después de 20 s para ver el tope"));
+                                            return 1;
+                                        })))
                         .then(ClientCommandManager.literal("lwjgl").executes(ctx -> {
                             for (String l : reporteLwjgl()) ctx.getSource().sendFeedback(Text.literal(l));
                             return 1;

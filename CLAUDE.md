@@ -27,6 +27,8 @@
   después de reservar la imagen, el `catch` de `deTono` la perdía sin cerrarla y se reintentaba en cada cuadro. Arreglo:
   `CuerpoBaseTextures.limpiar()` desde `ClothingTextureCache.limpiarCache()`, `componer` cierra la imagen si falla y el
   error se loguea una vez. Regla: toda caché estática que guarde una `NativeImage` de `imagenBase` se vacía en
-  `limpiarCache()`, y ningún `catch` traga un error con una `NativeImage` reservada sin cerrarla. Se encontró con WPR
+  `limpiarCache()`, y ningún `catch` traga un error con una `NativeImage` reservada sin cerrarla. Nunca guardar en una
+  caché la `NativeImage` de una textura ajena (copiarla). Fase 1 de fugas (2026-11-29): `SkinTextureAccess`,
+  `ComposedSkin`, `PatronGenerador` (tope 96, protege lo usado hace <20 s) y `EstampaTextures` se vacían en `limpiarCache()`. Se encontró con WPR
   (jemalloc pedido desde Java) y luego el DebugAllocator de LWJGL. `/modamoddebug memoria lwjgl` (con
   `-Dorg.lwjgl.util.DebugAllocator=true`) escribe `modamod_debug/lwjgl_por_pila.txt` con lo que sigue sin liberar, por pila.
