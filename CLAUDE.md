@@ -10,7 +10,8 @@
 ## Notas de arquitectura
 - `Variante.Cuello` viaja por red y se guarda por ordinal: los valores nuevos van AL FINAL.
 - Los cuellos cuadrado, corazón, camisa, redondo, caídos y tiradores no tienen texturas propias: se recortan en runtime de la
-  textura del redondo (`sublimadora/CuelloRecorte`). Un cuello recortado nuevo toca `CuelloRecorte`, `Variante.claveBase()`,
+  textura del redondo (`sublimadora/CuelloRecorte`); por eso `EstampaTextures.cuerpoEstampado` no puede tomar el atajo de
+  "remera blanca lisa = textura de fábrica" con esos cuellos (2026-11-29). Un cuello recortado nuevo toca `CuelloRecorte`, `Variante.claveBase()`,
   `IconoPrenda.plantillaDe`, `ModItems` (molde), `Modamod` (pestaña creativa), lang es_ar/en_us, modelo, receta y logro.
 - **Tiradores** (2026-11-25): `CuelloRecorte.recortarTiradores`; peto con la curva de `DelantalForma.PETO`, tiras de 2
   texeles, escote de 3 filas adelante y 6 atrás, sisa de 5 filas en los costados. Ícono provisorio (copia del cuadrado).

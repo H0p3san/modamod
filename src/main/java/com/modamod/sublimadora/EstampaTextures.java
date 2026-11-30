@@ -553,9 +553,10 @@ public final class EstampaTextures {
                                       java.util.List<com.modamod.region.RegionResolver.CapaPatron> capas,
                                       @Nullable PatronRed red, java.util.List<CapaEstampa> mascaras, int[] mangas, int faldon) {
         // Sin estampas, sin patron, sin red y sin tenir no hay nada que
-        // componer: se usa la textura del pack tal cual.
+        // componer: se usa la textura del pack tal cual. Salvo los cuellos que se recortan en runtime (2026-11-29,
+        // "se ve como remera comun"): el pack solo tiene el redondo, y la remera blanca lisa salía sin su escote.
         if (frente == null && espalda == null && capas.isEmpty() && red == null && color == RemeraItem.BLANCO
-                && mascaras.isEmpty()) {
+                && mascaras.isEmpty() && !CuelloRecorte.recortaEnRuntime(variante.cuello())) {
             return null;
         }
         String clave = variante.clave() + "|" + frente + "|" + espalda + "|" + color + "|" + capas + "|" + red

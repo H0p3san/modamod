@@ -2,6 +2,7 @@
 
 ## Sin publicar
 
+- **Arreglo: la remera blanca lisa con cuello recortado** (Tiradores, cuadrado, corazón, camisa, caídos de hombros) se veía con el cuello redondo de fábrica; ahora sale con su escote aunque no esté teñida.
 - **Arreglo: fuga de memoria del cuerpo base.** Después de una recarga de recursos (al entrar al mundo, F3+T o prender/apagar shaders) el cuerpo base reservaba una imagen nueva en cada cuadro y la perdía: con shaders, ~3 GB por minuto hasta cerrar el juego. Ahora la caché de máscaras se vacía con la recarga y una composición fallida libera su imagen y queda anotada en el log.
 - **Arreglo: otras fugas de memoria del mismo tipo.** Las máscaras de patrón (1 MB cada una) ya no se acumulan sin límite al probar combinaciones en la Estación de Tintes; las remeras con foto tienen tope; la skin leída para el tono de piel, las skins sin segunda capa y las telas de la Sublimadora se rehacen con F3+T en vez de quedar con la versión vieja; y varias lecturas que fallaban ya no pierden su imagen.
 - **Medición de memoria**: log CSV cada 30 s (`modamod_debug/memoria.csv`), conteo de imágenes nativas vivas y comandos `/modamoddebug memoria [sitios|rastrear|lwjgl|estres]` (`lwjgl`: memoria nativa de LWJGL sin liberar por pila, con el DebugAllocator); el HUD de rendimiento suma la memoria comprometida y las imágenes nativas. El conteo de imágenes nativas ahora incluye las creadas vacías (antes daba MB negativos). Control remoto para pruebas con `-Dmodamod.control=true` (lee `modamod_debug/comandos.txt`).
